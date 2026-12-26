@@ -153,12 +153,14 @@ def test_road_band_stays_in_front_of_the_camera():
     # must not reach behind the camera, where the projection flips it up into the sky
     from dataclasses import replace
     d = Driver(P)
-    est = d.lane_finder.find(*d.birdseye.warp(cv2.resize(frame(), (640, 360))))
+    small = cv2.resize(frame(), (640, 360))
+    est = d.lane_finder.find(*d.birdseye.warp(small))
     hpx, wpx = d.birdseye.height_px, d.birdseye.width_px
     sideways = np.stack([np.linspace(wpx * 0.3, wpx * 0.9, 30), np.full(30, hpx - 2.0)], axis=1)
-    band = d._road_bev(replace(est, center_bev=sideways))
-    for side in (band.left, band.right):
-        assert side[:, 1].max() <= hpx and side[:, 1].min() >= 0
+    band = d._road_bev(replace(est, center_bev=sideways), None, small)
+    for side in (band.left, band.right, band.center):
+        assert len(side) and side[:, 1].max() <= hpx + d.road_on_lines.below and side[:, 1].min() >= 0
+        assert d.birdseye.bev_to_image(side)[:, 1].min() > 0
 
 
 def test_a_dark_road_lowers_the_line_thresholds():

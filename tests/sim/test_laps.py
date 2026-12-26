@@ -8,14 +8,13 @@ import numpy as np
 import pytest
 
 from driver.birdseye import BirdsEye
-from driver.camera import car_calibration
+from driver.camera import CAR_MOUNT, car_calibration
 from driver.params import Params
-from sim.car_session import UNMEASURED
 from sim.laps import STOPPED_S, UNPLACED_S, LapCounter, LapState, LapWatch
 from sim.place import Board, LapTimes, Placer
 
 FLOOR, PINK, WHITE_PAPER, LINE = (150, 155, 160), (165, 150, 215), (235, 235, 235), (40, 40, 40)
-CALIBRATION = car_calibration(UNMEASURED, None)
+CALIBRATION = car_calibration(CAR_MOUNT, None)
 EYE = BirdsEye(Params(), CALIBRATION)
 MAT, MAT2, WHITE = (Board(name) for name in ("real_mat", "real_mat2", "real_board"))
 

@@ -90,7 +90,7 @@ class Race:
         x, y, h = track.pose_at(track.start_cm)
         self.car = Car(self.sim, CarState(x, y, h), rng, track.surface)
         self.driver = Driver(self.params, DRIVER_CAMERA)
-        if self.sim.lens or self.sim.cam_yaw_deg or self.sim.cam_roll_deg:      # as the car window does after key C
+        if self.sim.lens or self.sim.cam_yaw_deg or self.sim.cam_roll_deg:      # as the car window does
             mount = Mount(self.sim.horizon_row, self.sim.cam_yaw_deg, self.sim.cam_roll_deg)
             self.driver.set_calibration(car_calibration(mount, load_lens() if self.sim.lens else None,
                                                         self.sim.cam_height_cm))

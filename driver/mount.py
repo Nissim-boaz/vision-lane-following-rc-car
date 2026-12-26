@@ -1,6 +1,8 @@
 """
-C: the camera's mount (horizon row and yaw) from a straight road, at the start of a run. How far the
-camera leans sideways the road's lines do not say (Mount.roll_deg): that is given, and kept.
+C: the camera's mount (horizon row and yaw) from one look at a straight road. How far the camera
+leans sideways the road's lines do not say (Mount.roll_deg): that is given, and kept. For the car's own
+camera whole drives gave a better mount than such a look does (car_specs.CAMERA_YAW_DEG): the look only
+tells whether the camera was turned since (check_usual).
 
 The car stands centred and straight on a straight section. For a second, each frame's line
 points (driver/simple/points.py) are grouped into lines by where they lie across the road
@@ -38,6 +40,9 @@ MAX_ROWS_OFF = 5.0          # farther than this from the car's usual horizon (us
                             # ahead its lines meet too low, as with a camera that points higher: C gave 197.5-201.2
                             # on the second white board (2026-12-24), and a line 15 cm ahead seemed 18 cm away
 MAX_YAW_DEG = 6.0           # the real camera looks ~3.3 deg to the left on its magnet (2026-12-15)
+USUAL_YAW_DEG = 5.0         # farther than this from the car's usual yaw the camera was turned (check_usual): of 37 looks of
+                            # 2026-12-24/25 one was that far off (5.5), the others up to 4.3, from a camera that stayed as it was.
+                            # Turned by up to 4 deg it does no harm: simulated, step 13 kept to the road on three boards
 WIDTH_CM = (9.0, 15.0)      # the road's width after calibration, at WIDTH_AT_CM ahead
 WIDTH_AT_CM = 15.0
 PARALLEL_DEG = 3.0          # the two edges after calibration
@@ -128,17 +133,28 @@ class MountResult:
     reason: str             # what to show: the result, or why it was refused
 
 
+def check_usual(seen: Mount, usual: Mount) -> MountResult:
+    """What one look at a road (seen) says about the car's own camera, whose mount (usual) is known better: that it is
+    as it was, or that it was turned. The mount stays the usual one."""
+    off = seen.yaw_deg - usual.yaw_deg
+    if abs(off) <= USUAL_YAW_DEG:
+        return MountResult(True, usual, "Camera checked: as usual")
+    return MountResult(False, usual, f"Camera not as usual: it looks {abs(off):.0f} deg to the {'right' if off > 0 else 'left'} "
+                                     "(put the car straight, or turn the camera back)")
+
+
 class MountCalibration:
     """Collects a second of frames' points, then gives the mount (see the module docstring).
     birdseye: the view the points were found in (the current calibration). start: the first
     frame time to use (earlier frames are left out); None = the first frame added. Times are
-    the frames' own (add and done take the same clock)."""
+    the frames' own (add and done take the same clock). usual_row, max_yaw_deg: a mount farther
+    from this horizon, or turned farther to the side, is refused (None: any is taken)."""
 
     def __init__(self, birdseye: BirdsEye, params: Params, lens: Optional[Lens] = None,
                  mount: Mount = Mount(), seconds: float = 1.0, start: Optional[float] = None,
-                 usual_row: Optional[float] = None):
+                 usual_row: Optional[float] = None, max_yaw_deg: Optional[float] = MAX_YAW_DEG):
         self.birdseye, self.params, self.lens, self.mount = birdseye, params, lens, mount
-        self.usual_row = usual_row
+        self.usual_row, self.max_yaw_deg = usual_row, max_yaw_deg
         self.seconds = seconds
         self._t0: Optional[float] = start
         self._frames = 0
@@ -177,15 +193,15 @@ class MountCalibration:
         fx, fy, cx, cy = pinhole(self.lens)
         u, v = turned(med[0], med[1], -self.mount.roll_deg, cx, cy)        # in the level picture
         new = Mount(float(v), math.degrees(math.atan((cx - u) / fx)), self.mount.roll_deg)
+        if self.usual_row is not None and abs(new.horizon_row - self.usual_row) > MAX_ROWS_OFF:
+            return self._refuse(f"horizon {new.horizon_row - self.usual_row:+.0f} rows from its usual place: the road "
+                                "narrows or bends ahead (use a long straight), or the camera is tilted")
         pitch = pitch_deg(new, self.lens) - pitch_deg(Mount(), self.lens)
         if abs(pitch) > MAX_PITCH_DEG:
             return self._refuse(f"pitch {pitch:+.1f} deg: more than {MAX_PITCH_DEG:.0f} degrees from the "
                                 "measured mount")
-        if self.usual_row is not None and abs(new.horizon_row - self.usual_row) > MAX_ROWS_OFF:
-            return self._refuse(f"horizon {new.horizon_row - self.usual_row:+.0f} rows from its usual place: the road "
-                                "narrows or bends here, use a long straight")
-        if abs(new.yaw_deg) > MAX_YAW_DEG:
-            return self._refuse(f"yaw {new.yaw_deg:+.1f} deg: more than {MAX_YAW_DEG:.0f} degrees to the side")
+        if self.max_yaw_deg is not None and abs(new.yaw_deg) > self.max_yaw_deg:
+            return self._refuse(f"yaw {new.yaw_deg:+.1f} deg: more than {self.max_yaw_deg:.0f} degrees to the side")
         check = self._check_road(new)
         if check:
             return self._refuse(check)

@@ -131,8 +131,9 @@ def draw_debug(result: DriveResult) -> np.ndarray:
     out = result.bev.copy()
     if result.road_bev is not None:
         draw_road(out, result.road_bev)
-    if len(result.lane.center_bev) >= 2:
-        pts = np.round(result.lane.center_bev).astype(np.int32).reshape(-1, 1, 2)
+    center = result.lane.center_bev if result.road_bev is None else result.road_bev.center
+    if len(center) >= 2:
+        pts = np.round(center).astype(np.int32).reshape(-1, 1, 2)
         cv2.polylines(out, [pts], False, YELLOW, 2, cv2.LINE_AA)
     cv2.putText(out, state_text(result), (5, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, GREEN, 1, cv2.LINE_AA)
     return out

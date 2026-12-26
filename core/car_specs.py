@@ -18,8 +18,17 @@ CAMERA_HEIGHT_CM = 3.0          # floor to the center of the lens (ruler), with 
 LENS_CAMERA_HEIGHT_CM = 3.1     # ... with the measured lens (core/camera_lens.json): a ruler lying
                                 # ahead on the floor (output/calibration), corrected by the lens, 3.11 cm;
                                 # a photo of the car beside a standing ruler, 3.1-3.15 cm (2026-12-16)
+# The camera's angle on the car, the same in every drive: key C, one look at a road, measures it worse than
+# these constants do. 21 drives of 2026-12-24/25 were laid on the traced boards (sim/place.py) along their whole
+# way: the horizon was at row 192.2 +- 0.7, and the camera looked 0.7 +- 0.8 deg to the left of where the car drove
+# (two halves of one drive differ by more: the camera stayed as it was). C had given 193.6 +- 1.8 and 0.4 +- 1.2 deg
+# to the right, 2.0 rows and 1.7 deg off (rms), up to 4.5 and 3.9: it measures how the car was put on the road.
+# Six drives of 2026-12-22/23: row 194.0 +- 1.0, 0.1 +- 0.4 deg to the left. So it stays so from day to day, too.
 CAMERA_HORIZON_ROW = 192.5      # the horizon in the 640x360 picture: the median of what key C gave on 52 drives
-                                # (2026-12-16 to 24; 187-196, on one board with a narrowing road up to 201)
+                                # (2026-12-16 to 24; 187-196, on one board with a narrowing road up to 201). One look is
+                                # off, their median is not: 0.3 rows from the whole drives above
+CAMERA_YAW_DEG = -0.7           # + = to the right of the car: the way the lines pass while it drives straight
+                                # (18 of those drives)
 CAMERA_ROLL_DEG = 1.3           # the camera leans to the left in its housing. In its picture the room's
                                 # upright edges (doors, cupboards, table legs) lean to the right: 1.3 deg, the
                                 # median of 59 drives (2026-12-16 to 24; nearly all within 0.7-2.0). Laid on the

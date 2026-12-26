@@ -88,7 +88,8 @@ BATTERY_S = 1.0         # so much learning says how good the battery is (about 3
 OWN_SHARE = 0.3         # this much of a difference is put down to this way of driving (the road, one of the full
                         # locks), the rest to the battery
 ERROR_MAX = 1.5         # one frame's difference counts as at most this much throttle (%): a car held by hand
-TRIM = (-2.5, 2.0)      # the throttle is moved at most this far (%)
+TRIM = (-2.5, 2.0)      # the throttle is moved at most this far (%)...
+PUSH = (-2.0, 1.5)      # ...and by speed_hold_gain this far beyond
 # What the pictures show of the speed is late: CarSpeed is SMOOTH_S behind them, and what the driver decides on them
 # happens STEER_LAG_S after them. Speeding up between the real mat's two left corners the car drove 17 cm/s where
 # CarSpeed said 10 to 12 (20261225_002702, filmed from above): the second lock began 1.5 cm late, and with it the way
@@ -98,6 +99,18 @@ MOTOR_S = 0.5           # ...and goes to its new value with this time constant (
                         # 0.15-0.3 s and 0.4-0.6 s fit alike)
 SOON_STEPS = 5          # the time ahead is worked out in so many steps
 PCT = np.arange(0.0, 16.01, 0.1)        # throttles of the table that is read backwards
+# A bulge in the mat (2026-12-26, run 20261226_205202: about 1 cm high, in the pink mat's second U-turn) takes 4 to 5 % of
+# throttle, and the car crept over it at 3 to 5 cm/s for 3 s in every lap, while SpeedHold took it for the battery: 1 % more
+# throttle in those 3 s, and too much of it on the straights that followed. A battery does not change within a second.
+CLIMB_FROM = 2.5        # the ground takes more throttle (%) than this beyond the battery...
+CLIMB_SHARE = 0.5       # ...and the car has not even this share of the speed that it should show by now: it climbs...
+CLIMB_TO = 1.5          # ...until the ground takes less than this
+CLIMB_SMOOTH_S = 0.15   # ...by the last frames' mean over so long
+CLIMB_S = 3.0           # what lasts longer than this is the battery after all, or a hand that holds the car: no more of it
+CLIMB_BLIND_S = 0.3     # ...nor when the speed was not seen for so long (0.22 s at most in 510 s of seven drives): nobody
+                        # knows then when the climb is over. Blind for 5 s, the car was 3 cm/s too fast at a right lock
+CLIMB_EASE = 0.25       # it gets all of that throttle while it is this share slower than asked for, and less the nearer it
+                        # comes: above 12 % nobody measured how fast the car turns at full lock
 
 
 class SpeedHold:
@@ -141,9 +154,18 @@ class SpeedHold:
         self._sent: Deque[Tuple[float, float, int]] = deque()       # (t, the throttle sent, full lock's side)
         self._late: Optional[Tuple[float, float, int]] = None       # ...the one the car answers by now
         self._gas, self._side, self._side_s = 0.0, 0, 0.0           # what it shows of it, at this lock for so long
+        self._blind_s = 0.0                                         # its speed was not seen for so long
         self._were: Deque[Tuple[float, float]] = deque()            # (t, _gas) lately
         self._asked: Deque[Tuple[float, float]] = deque()           # (t, the speed asked for)
         self._model, self._shown = 0.0, 0.0     # the speed these give, and what CarSpeed would show of it by now
+        self._soon: Optional[float] = None      # the speed the car will have (soon_cm_s)
+        self._level()
+
+    def _level(self) -> None:
+        """No climb."""
+        self._takes, self._climb_s = 0.0, None  # the throttle (%) that the ground takes, and for how long the car climbs
+        self._behind = 0.0                      # ...by what share it is slower than the speed asked for shows by now
+        self._worth = self.shared, dict(self.own)           # the battery, as it was known before
 
     def _asked_at(self, t: float) -> float:
         """The speed (cm/s) of the command in force at t."""
@@ -154,6 +176,7 @@ class SpeedHold:
         and as much more as the speed asked for lately is still to give. Once per frame, before its command."""
         if not self._asked:
             self._model = self._shown = speed.cm_s
+            self._soon = speed.cm_s
             return speed.cm_s
         while len(self._asked) > 1 and self._asked[1][0] <= t - dt - ANSWER_S:
             self._asked.popleft()
@@ -164,7 +187,8 @@ class SpeedHold:
         for k in range(1, SOON_STEPS + 1):
             soon += step / MOTOR_S * (self._asked_at(t - ANSWER_S + k * step) - soon)
             way += soon * step
-        return max(0.0, speed.cm_s + way / STEER_LAG_S - self._shown)
+        self._soon = max(0.0, speed.cm_s + way / STEER_LAG_S - self._shown)
+        return self._soon
 
     def _throttle_for(self, cm_s: float, side: int) -> float:
         """The table read backwards: the throttle (%) of this speed, straight on or at full lock to side."""
@@ -181,16 +205,22 @@ class SpeedHold:
             return
         _, sent, side = self._late
         self._side_s = self._side_s + dt if side == self._side else 0.0
+        self._blind_s = 0.0 if speed.seen else self._blind_s + dt
+        if side != self._side or sent <= 0 or self._blind_s > CLIMB_BLIND_S:
+            self._level()
         self._side = side
         self._gas += min(1.0, dt / TAU_S) * (sent - self._gas)
         self._were.append((t, self._gas))
         while len(self._were) > 1 and self._were[1][0] <= t - STEADY_S:
             self._were.popleft()
         steady = t - self._were[0][0] >= STEADY_S and all(abs(gas - self._gas) <= STEADY for _, gas in self._were)
-        if not speed.seen or sent <= 0 or not steady or self._side_s < LOCK_SETTLED_S:
+        if not speed.seen or sent <= 0 or self._side_s < LOCK_SETTLED_S:
             return
         worth = self._throttle_for(max(0.0, speed.cm_s), side) - self._gas
-        error = max(-ERROR_MAX, min(ERROR_MAX, worth - (self.shared + self.own[side])))
+        error = worth - (self.shared + self.own[side])
+        if self._climbs(dt, -error, speed) or not steady:
+            return
+        error = max(-ERROR_MAX, min(ERROR_MAX, error))
         self._learned_s += dt
         part = min(1.0, dt / min(LONG_S, FIRST_S + self._learned_s)) * error
         self.shared = max(-TRIM[1], min(-TRIM[0], self.shared + (1 - OWN_SHARE) * part))
@@ -198,6 +228,39 @@ class SpeedHold:
         # first, and a car held for 40 s was too fast for 20 s after it was let go (simulated, 2026-12-25)
         worth = self.shared + self.own[side] + OWN_SHARE * part
         self.own[side] = max(-TRIM[1], min(-TRIM[0], worth)) - self.shared
+
+    def _climbs(self, dt: float, takes: float, speed: CarSpeed) -> bool:
+        """With speed_hold_climb: whether something slows the car that is not its battery."""
+        if self.params.speed_hold_climb <= 0 or self._learned_s < BATTERY_S:
+            return False
+        if self._sent and self._sent[-1][2] != self._side:
+            return self._climb_s is not None    # the wheels turn already: this is neither the lock's speed nor the road's
+        self._takes += min(1.0, dt / CLIMB_SMOOTH_S) * (max(0.0, takes) - self._takes)
+        self._behind = 1.0 - speed.cm_s / self._shown if self._shown > 0 else 0.0
+        if self._climb_s is not None:
+            self._climb_s = self._climb_s + dt if self._takes > CLIMB_TO else None
+        elif self._takes > CLIMB_FROM and self._behind > 1.0 - CLIMB_SHARE:
+            self._climb_s = 0.0
+            self.shared, self.own = self._worth[0], dict(self._worth[1])    # the climb's first centimeters are no battery
+        elif self._takes <= CLIMB_TO:
+            self._worth = self.shared, dict(self.own)
+        return self._climb_s is not None and self._climb_s <= CLIMB_S
+
+    def _climb(self, side: int) -> float:
+        """...and the throttle (%) that it takes, for the road or the lock where it was seen."""
+        if self._climb_s is None or self._climb_s > CLIMB_S or side != self._side:
+            return 0.0
+        return min(self.params.speed_hold_climb, self._takes) * max(0.0, min(1.0, self._behind / CLIMB_EASE))
+
+    def _push(self, side: int) -> float:
+        """% more throttle than the battery takes. With speed_hold_gain: more while the car will be slower than asked
+        for, less while faster, but not at full lock: the right circle gets wider with the speed, and the U-turns have
+        no room for that. With speed_hold_climb: what a climb takes."""
+        climb = self._climb(side)
+        if self.params.speed_hold_gain <= 0 or self._soon is None or side != 0:
+            return climb
+        push = max(PUSH[0], min(PUSH[1], self.params.speed_hold_gain * (self._asked[-1][1] - self._soon)))
+        return max(push, climb) if climb > 0 else push
 
     def command(self, t: float, cmd: Command) -> Command:
         """The command that goes to the car for the controller's cmd."""
@@ -209,7 +272,7 @@ class SpeedHold:
             return cmd
         # one byte is 0.84 % of throttle, and near 8 % that is 5-9 cm/s: between two bytes the car gets now the
         # one, now the other (what one frame rounded off, the next one gets)
-        speed = max(0.0, cmd.speed + self.trim(side))
+        speed = max(0.0, cmd.speed + self.trim(side) + self._push(side))
         exact = SPEED_FLOOR_BYTE + speed * (SPEED_MAX_BYTE - SPEED_FLOOR_BYTE) / SPEED_MAX + self._rounding
         byte = max(SPEED_FLOOR_BYTE, min(SPEED_MAX_BYTE, round(exact)))
         self._rounding = max(-0.5, min(0.5, exact - byte))

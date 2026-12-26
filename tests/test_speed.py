@@ -9,7 +9,8 @@ from core.controls import Command, byte_to_speed, speed_to_byte
 from driver.controller import travel_cm_s
 from driver.driver import Driver
 from driver.params import CAR_PARAMS, Params, load_params
-from driver.speed import ANSWER_S, GAP_MAX_S, LOCK_SETTLED_S, MOTOR_S, SMOOTH_S, TRIM, CarSpeed, SpeedHold
+from driver.speed import (ANSWER_S, CLIMB_BLIND_S, CLIMB_S, GAP_MAX_S, LOCK_SETTLED_S, MOTOR_S, PUSH, SMOOTH_S, TRIM, CarSpeed,
+                          SpeedHold)
 from driver.turn_plan import STEER_LAG_S, lock_radius_cm
 from tests.synth import make_bev, render_frame
 
@@ -95,6 +96,7 @@ def drive(hold, cmd, share, seconds, start=0.0, seen=True, late_s=0.4, tau_s=0.5
         t += DT
         speed.cm_s, speed.seen = v, seen
         hold.learn(t, DT, speed)
+        hold.soon_cm_s(t, DT, speed)
         out.append(v)
         gas.append(ran.speed)
     return np.array(out), np.array(gas)
@@ -152,6 +154,156 @@ def test_a_slow_down_is_not_an_error():
     drive(steady, Command(50.0, 9.0), 1.0, 20.0)                    # a slower and a faster command in turn, every second
     v, _ = drive(hold, lambda t: Command(50.0, 7.5 if int(t) % 2 else 9.0), 1.0, 40.0)
     assert hold.trim(0) == pytest.approx(steady.trim(0), abs=0.35)
+
+
+PUSHES = dataclasses.replace(MAT, speed_hold_gain=0.1)
+
+
+@pytest.mark.parametrize("cmd, pushes", [(AHEAD, True), (RIGHT, False), (LEFT, False)])
+def test_a_car_slower_than_asked_for_gets_more_throttle_at_once(cmd, pushes):
+    # run 20261225_134705: 8.4 % drove the long straight at 17 cm/s and stood between the two left corners, and what
+    # the battery gives is learned over seconds. Not at full lock: the circle of a faster car is wider
+    for off_cm_s, more in ((-8.0, 0.8), (8.0, -0.8), (-40.0, PUSH[1]), (60.0, PUSH[0])):
+        gas = []
+        for p in (MAT, PUSHES):
+            hold, speed = SpeedHold(p), CarSpeed(p)
+            speed.cm_s, sent = travel_cm_s(cmd, p) + off_cm_s, []
+            for i in range(50):
+                hold.soon_cm_s(i * DT, DT, speed)
+                sent.append(hold.command(i * DT, cmd).speed)
+            gas.append(np.mean(sent[-25:]))
+        assert gas[1] - gas[0] == pytest.approx(more if pushes else 0.0, abs=0.1)
+
+
+def test_the_push_is_toward_the_newest_speed_asked_for():
+    hold, speed, faster = SpeedHold(PUSHES), CarSpeed(PUSHES), Command(50.0, AHEAD.speed + 1.0)
+    speed.cm_s = travel_cm_s(AHEAD, MAT)
+    for i in range(25):
+        hold.soon_cm_s(i * DT, DT, speed)
+        hold.command(i * DT, AHEAD if i < 24 else faster)
+    more = PUSHES.speed_hold_gain * (travel_cm_s(faster, MAT) - speed.cm_s)
+    assert more > 0.25 and hold._push(0) == pytest.approx(more, abs=0.05)
+
+
+def test_a_place_that_takes_throttle_slows_the_car_less():
+    # 1.2 % less than the throttle sent: at 8.07 % that is half of the speed
+    late_s, lost = 0.4, {}
+    for p in (MAT, PUSHES):
+        hold, speed, t, v, sent, out = SpeedHold(p), CarSpeed(p), 0.0, travel_cm_s(AHEAD, MAT), [], []
+        while t < 2.0:
+            hold.soon_cm_s(t, DT, speed)
+            sent.append(hold.command(t, AHEAD).speed)
+            late = sent[-round(late_s / DT)] if t >= late_s else AHEAD.speed
+            v += DT / 0.5 * (travel_cm_s(Command(50.0, late - 1.2), MAT) - v)
+            t += DT
+            speed.cm_s, speed.seen = v, True
+            hold.learn(t, DT, speed)
+            out.append(v)
+        lost[p.speed_hold_gain] = travel_cm_s(AHEAD, MAT) - np.mean(out[-25:])
+    assert lost[0.0] > 4.0 and lost[PUSHES.speed_hold_gain] < 0.8 * lost[0.0], lost
+
+
+@pytest.mark.parametrize("cmd", [AHEAD, RIGHT, LEFT])
+@pytest.mark.parametrize("share", [0.6, 1.0, 1.4])
+def test_the_push_does_not_make_the_car_swing(cmd, share):
+    v, _ = drive(SpeedHold(PUSHES), cmd, share, 40.0)
+    assert v[-250:].mean() == pytest.approx(travel_cm_s(cmd, MAT), rel=0.12)
+    assert v[-250:].std() < 0.15 * v[-250:].mean()
+
+
+CLIMBS = dataclasses.replace(MAT, speed_hold_climb=4.0)
+BOTH = dataclasses.replace(CLIMBS, speed_hold_gain=0.1)
+TURN, ROAD = Command(100.0, 11.3), Command(50.0, 11.3)
+
+
+def bulge(p, cmd, takes, long_cm=16.0, seconds=14.0, after=None, blind=math.inf):
+    """A car that drives over a bulge that takes `takes` % of its throttle for long_cm, 6 s after the start (cmd, and
+    after it `after`), its speed no longer seen from `blind` on: its times on the bulge, its throttles, and what the hold
+    thinks of the battery (the trims)."""
+    hold, speed, t, v, way, sent, on, gas, trims = SpeedHold(p), CarSpeed(p), 0.0, 0.0, 0.0, [], [], [], []
+    while t < seconds:
+        climbing = t >= 6.0 and way < long_cm
+        hold.soon_cm_s(t, DT, speed)
+        ran = hold.command(t, cmd if after is None or t < 6.0 or climbing else after)
+        sent.append(ran)
+        late = sent[-9] if len(sent) >= 9 else Command.stop()       # 0.35 s
+        v += DT / 0.45 * (travel_cm_s(Command(late.wheel, max(0.0, late.speed - (takes if climbing else 0.0))), p) - v)
+        way += v * DT if climbing else 0.0
+        t += DT
+        speed.cm_s, speed.seen = (v, True) if t < blind else (speed.cm_s, False)
+        hold.learn(t, DT, speed)
+        gas.append(ran.speed)
+        trims.append(hold.trim(1))
+        if climbing:
+            on.append(t)
+    return on, np.array(gas), np.array(trims)
+
+
+def test_a_bulge_in_the_mat_is_crossed_sooner_and_is_not_taken_for_the_battery():
+    # run 20261226_205202: 4 to 5 % of throttle, in a U-turn: 3 to 5 cm/s for 3 s, and 1 % too much throttle after it
+    slow, _, blamed = bulge(MAT, TURN, 4.5)
+    fast, gas, trims = bulge(CLIMBS, TURN, 4.5)
+    assert slow[-1] - slow[0] > 2.8 and fast[-1] - fast[0] < 0.75 * (slow[-1] - slow[0])
+    before, over, ended = round(5.9 / DT), round(fast[-1] / DT), round(slow[-1] / DT)
+    assert blamed[ended] - blamed[before] > 1.0
+    assert abs(trims[over:] - trims[before]).max() < 0.2
+    assert gas[over - 5:over].max() > TURN.speed + 2.0              # and the throttle for it ends with it
+    assert abs(gas[over + round(1.2 / DT):] - TURN.speed).max() < 0.9
+
+
+def test_the_throttle_for_a_climb_stays_in_the_lock_that_needed_it():
+    on, gas, _ = bulge(CLIMBS, TURN, 4.5, after=ROAD)
+    over = round(on[-1] / DT)
+    assert gas[over - 5:over].max() > TURN.speed + 2.0
+    assert gas[over + 1:].max() < ROAD.speed + 0.9                  # on the road it would be 10 cm/s too fast
+
+
+@pytest.mark.parametrize("cmd", [TURN, ROAD])
+def test_a_climb_is_over_when_the_speed_is_no_longer_seen(cmd):
+    _, gas, _ = bulge(CLIMBS, cmd, 4.5, blind=7.0)
+    seen, lost = round(7.0 / DT), round((7.0 + CLIMB_BLIND_S) / DT) + 2
+    assert gas[seen - 3:seen].max() > cmd.speed + 1.5               # it climbed...
+    assert gas[lost:].max() < cmd.speed + 0.9                       # ...and nobody knows for how long
+    short = bulge(CLIMBS, cmd, 4.5)[1]
+    assert short[seen - 3:seen].tolist() == gas[seen - 3:seen].tolist()
+
+
+def test_a_place_that_takes_a_little_is_left_to_the_battery_and_the_push():
+    for p, more in ((MAT, CLIMBS), (PUSHES, BOTH)):
+        for cmd in (TURN, ROAD):
+            assert bulge(p, cmd, 1.5)[1].tolist() == bulge(more, cmd, 1.5)[1].tolist()
+
+
+@pytest.mark.parametrize("cmd", [AHEAD, RIGHT, LEFT])
+def test_a_held_car_is_no_climb_for_longer_than_a_climb_lasts(cmd):
+    hold = SpeedHold(CLIMBS)
+    drive(hold, cmd, 1.0, 8.0)
+    _, gas = drive(hold, cmd, 0.0, 12.0, start=8.0)
+    more = np.flatnonzero(gas > cmd.speed + TRIM[1] + 0.9) * DT
+    assert len(more) and more[-1] - more[0] < CLIMB_S + 0.5
+    assert gas[-50:].max() < cmd.speed + TRIM[1] + 0.9
+
+
+@pytest.mark.parametrize("p", [CLIMBS, BOTH])
+@pytest.mark.parametrize("cmd", [AHEAD, TURN, LEFT])
+@pytest.mark.parametrize("share", [0.45, 0.6, 1.0, 1.4])
+def test_a_weak_battery_is_learned_and_the_car_does_not_swing(p, cmd, share):
+    v, _ = drive(SpeedHold(p), cmd, share, 40.0)
+    old, _ = drive(SpeedHold(dataclasses.replace(p, speed_hold_climb=0.0)), cmd, share, 40.0)
+    assert v[-250:].mean() == pytest.approx(old[-250:].mean(), rel=0.05)
+    assert v[-250:].std() < 0.15 * v[-250:].mean()
+
+
+def test_a_car_that_is_too_fast_still_gets_less():
+    pushes = []
+    for p in (PUSHES, BOTH):
+        hold, speed = SpeedHold(p), CarSpeed(p)
+        speed.cm_s = travel_cm_s(AHEAD, MAT) + 12.0
+        for i in range(25):
+            hold.soon_cm_s(i * DT, DT, speed)
+            hold.command(i * DT, AHEAD)
+        pushes.append(hold._push(0))
+    assert pushes[0] == pushes[1] < -1.0
 
 
 @pytest.mark.parametrize("more", [-0.6, 1.0, 1.8])
@@ -262,7 +414,8 @@ def test_after_someone_else_drove_the_measured_speed_counts():
 
 # --- in the driver -----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["classic_circle_step9.json", "classic_circle_step12.json"])
+@pytest.mark.parametrize("name", ["classic_circle_step9.json", "classic_circle_step11.json", "classic_circle_step12.json",
+                                  "classic_circle_step13.json", "classic_circle_step14.json", "classic_circle_step15.json"])
 def test_the_driver_measures_its_speed_and_corrects_the_throttle(name, monkeypatch):
     p = load_params(CAR_PARAMS.with_name(name))
     d = Driver(p, "car")
@@ -276,7 +429,9 @@ def test_the_driver_measures_its_speed_and_corrects_the_throttle(name, monkeypat
         if i:
             assert r.way_cm == ways[-1] == 0.6
     assert d.controller.speed_cm_s() == d.car_speed.cm_s == pytest.approx(15.0, abs=1.0)
-    assert r.command.speed < d.controller.last.speed - 0.5
+    push = d.speed_hold._push(0)
+    assert push == pytest.approx(min(PUSH[1], p.speed_hold_gain * (travel_cm_s(d.controller.last, p) - 15.0)), abs=0.1)
+    assert r.command.speed - push < d.controller.last.speed - 0.5
     d.ran(r.command)
     d.step(frame, DT * 60)
     assert len(d.speed_hold._sent) > 1

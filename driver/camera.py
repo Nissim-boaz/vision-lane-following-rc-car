@@ -37,6 +37,10 @@ class Mount:
                                                    # room's upright edges lean to the right (car_specs.CAMERA_ROLL_DEG)
 
 
+# The camera on the car, the same in every drive (car_specs says how each number was measured): the car's window drives with it
+CAR_MOUNT = Mount(car_specs.CAMERA_HORIZON_ROW, car_specs.CAMERA_YAW_DEG, car_specs.CAMERA_ROLL_DEG)
+
+
 def turned(u: float, v: float, roll_deg: float, cx: float, cy: float) -> Tuple[float, float]:
     """A level picture's pixel in the picture of a camera with this roll (turned back: -roll_deg)."""
     a = math.radians(roll_deg)

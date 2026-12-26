@@ -25,17 +25,21 @@ import numpy as np
 from core import car_specs
 from core.controls import WHEEL_CENTER, Command
 from core.lens import LENS_PATH, Lens, load_lens
-from driver.camera import Mount, car_calibration, save_camera
-from driver.mount import MountCalibration, road_points
+from driver.camera import CAR_MOUNT, car_calibration, save_camera
+from driver.mount import MountCalibration, check_usual, road_points
 from driver.driver import Driver, DriveResult
 from driver.params import Params
 from driver.recording import BackgroundRecorder, Recorder
+from driver.road_view import RoadView
 from sim.params import SimParams
-from sim.session import Action, Held, ManualControl
+from sim.session import MAIN_MENU, Action, Held, ManualControl
 
 CAR_MENU_ITEMS = ("Resume", "Restart", "Quit")
 WINDOW_FPS = 30.0       # with no new frame the window's loop waits 1/30 s between two ticks (17-21 a second
                         # with the drawing, 2026-12-23); a new frame wakes it at once (wait_frame)
+RECORD_FPS = 30.0       # the frame rate a recording is opened with; closed, each picture has its own time (core/mp4.py).
+                        # Converting it, ffmpeg drops pictures that come faster than this rate for a while: with 20 it
+                        # lost 457 of the 2550 of run 20261225_134705, with 30 none, in none of five recordings
 LONG_OUTAGE_S = 2.0     # no video for this long ends Auto: someone may be walking to the car
 _MENU_ACTIONS = {Action.TOGGLE_MENU, Action.MENU_UP, Action.MENU_DOWN, Action.MENU_SELECT, Action.QUIT}
 NOTICE_S = 4.0          # how long a notice stays on the window
@@ -43,7 +47,7 @@ RATE_S = 2.0            # the frames the driver gets are counted over this long
 BATTERY_MEAN_S = 10.0   # the battery shown is about the mean of this long: what the driver learns of it goes up and down
                         # with the turns, and in 12 recorded drives (2026-12-24/25) the icon changed up to 9 times in one
                         # of a minute; steadied so, at most three times, and in all but one drive only downward
-SLOW_FPS = 15.0         # fewer a second and the window says so: the simulator drives at 15, slower was never tried
+SLOW_FPS = 15.0         # fewer a second and the window says so: the drives of 2026-12-22/23 had 15, slower was never tried
 
 
 def lens_for_car(path: Union[str, Path] = LENS_PATH) -> Tuple[Optional[Lens], Optional[str]]:
@@ -65,9 +69,6 @@ class CarStep:
     result: DriveResult
 
 
-UNMEASURED = Mount(horizon_row=car_specs.CAMERA_HORIZON_ROW, roll_deg=car_specs.CAMERA_ROLL_DEG)     # the car's camera before key C
-
-
 class CarSession:
     has_track = False
     fps = WINDOW_FPS
@@ -75,11 +76,13 @@ class CarSession:
 
     def __init__(self, camera, link, params: Optional[Params] = None, out_dir: str = "output",
                  record: bool = False, clock: Callable[[], float] = time.monotonic,
-                 lens: Optional[Lens] = None, count_laps: Optional[Callable] = None):
-        """count_laps: makes the lap counter from the driver's Params and Calibration (sim.laps.LapWatch)."""
+                 lens: Optional[Lens] = None, count_laps: Optional[Callable] = None, measure_camera: bool = False):
+        """count_laps: makes the lap counter from the driver's Params and Calibration (sim.laps.LapWatch).
+        measure_camera: the camera was mounted anew, and key C measures its angle; else C only checks it."""
         self.camera, self.link = camera, link
         self.lens = lens                    # the measured lens (None: a pinhole, as before)
-        self.mount = UNMEASURED             # the camera's pitch and yaw (C measures them) and its lean
+        self.mount = CAR_MOUNT              # the camera's pitch, yaw and lean
+        self.measure_camera = measure_camera
         self._notice: Optional[str] = None
         self._notice_until = 0.0
         self.params = params or Params()
@@ -87,6 +90,7 @@ class CarSession:
         self._clock = clock
         self.mode = "manual"
         self.paused = self.menu_open = self.quit = False
+        self.want_title = False         # the window goes back to the title screen it came from
         self.menu_index = 0
         self.show_view = False          # the window draws the driver's bird's-eye inset
         self._want_record = record
@@ -183,7 +187,7 @@ class CarSession:
         if frame is not None and frame.index != self._seen:
             self._seen = frame.index
             t = frame.t - self._start
-            step = CarStep(self._count, t, frame.image, self.driver.step(frame.image, t))
+            step = CarStep(self._count, t, frame.image, self.driver.step(frame.image, t, draw=False))
             self._count += 1
             self.last = step
         age = self.video_age
@@ -211,6 +215,7 @@ class CarSession:
         self.link.send(self.wanted)
         self.driver.ran(self.wanted)                 # its memory of the path moves by what really ran
         if step is not None:
+            step.result = self.driver.drawn(step.result)     # only now: the command does not wait for the drawing
             self._watch_rate(frame.t, frame.index)
             if self.recording:
                 self._record(step)
@@ -288,25 +293,29 @@ class CarSession:
         self.show(f"Straight byte 0x{byte:02X} ([ left, ] right)")
         print(f"[{time.strftime('%H:%M:%S')}] straight byte 0x{byte:02X}")
 
-    # --- C: the camera's mount ---------------------------------------------------------
+    # --- C: the camera's angle ---------------------------------------------------------
+
+    def _no_look(self, why: str) -> None:
+        self.show(f"Not {'calibrated' if self.measure_camera else 'checked'}: {why}")
 
     def _start_calibration(self) -> None:
         if self.no_video:
-            self.show("Not calibrated: no video from the car")
+            self._no_look("no video from the car")
         elif self.mode != "manual" or self.wanted.speed != 0:
-            self.show("Not calibrated: stop the car first (Manual, standing still)")
+            self._no_look("stop the car first (Manual, standing still)")
         elif self._calibration is None:
+            # the check has to see a camera turned far, too, to say so (check_usual)
+            limits = {} if self.measure_camera else dict(usual_row=car_specs.CAMERA_HORIZON_ROW, max_yaw_deg=None)
             # frames arriving within the camera's delay were taken before the key
             self._calibration = MountCalibration(self.driver.birdseye, self.params, self.lens, self.mount,
-                                                 start=self.clock + car_specs.CAMERA_DELAY_S,
-                                                 usual_row=car_specs.CAMERA_HORIZON_ROW)
-            self.show("Calibrating: keep the car still", seconds=1.5)
+                                                 start=self.clock + car_specs.CAMERA_DELAY_S, **limits)
+            self.show(f"{'Calibrating' if self.measure_camera else 'Checking'}: keep the car still", seconds=1.5)
 
     def _calibrate_step(self, step: Optional[CarStep]) -> None:
         cal = self._calibration
         if self.no_video:
             self._calibration = None
-            self.show("Not calibrated: the video stopped")
+            self._no_look("the video stopped")
             print(f"[{time.strftime('%H:%M:%S')}] {self.notice}")
             return
         if step is None:
@@ -317,6 +326,13 @@ class CarSession:
         self._calibration = None
         result = cal.result()
         if result.ok:
+            print(f"[{time.strftime('%H:%M:%S')}] C saw the horizon at row {result.mount.horizon_row:.1f}, "
+                  f"yaw {result.mount.yaw_deg:+.2f} deg")
+        if not result.ok:
+            self._no_look(result.reason)
+        elif not self.measure_camera:
+            self.show(check_usual(result.mount, self.mount).reason)
+        else:
             self.mount = result.mount
             calibration = car_calibration(self.mount, self.lens)
             self.driver.set_calibration(calibration)
@@ -325,9 +341,7 @@ class CarSession:
                 self.lap_watch.set_calibration(calibration)
             self._save_camera()
             self.show(result.reason)
-        else:
-            self.show(f"Not calibrated: {result.reason}")
-        print(f"[{time.strftime('%H:%M:%S')}] {self.notice} (horizon row {self.mount.horizon_row:.1f}, "
+        print(f"[{time.strftime('%H:%M:%S')}] {self.notice} (the car drives with horizon row {self.mount.horizon_row:.1f}, "
               f"yaw {self.mount.yaw_deg:+.2f} deg)")
 
     def _save_camera(self) -> None:
@@ -353,7 +367,7 @@ class CarSession:
                 n += 1
                 stem = f"{base}_{n}"
             self._recorder = BackgroundRecorder(
-                Recorder(self.out_dir, stem, car_specs.VIDEO_FPS, (w, h), original=True))
+                Recorder(self.out_dir, stem, RECORD_FPS, (w, h), original=True))
             self._rec_size = (w, h)
             self._rec_stem = stem
             self._save_camera()
@@ -363,8 +377,10 @@ class CarSession:
             rw, rh = self._rec_size
             image = cv2.resize(image, (rw, rh), interpolation=cv2.INTER_AREA)
             k = np.array([rw / w, rh / h])
-            target = None if result.target_image is None else tuple(float(v) for v in np.array(result.target_image) * k)
-            result = replace(result, center_image=result.center_image * k, target_image=target)
+            dots = {name: getattr(result, name) for name in ("target_image", "far_image", "uturn_image")}
+            dots = {name: None if at is None else tuple(float(v) for v in np.array(at) * k) for name, at in dots.items()}
+            road = None if result.road is None else RoadView(result.road.left * k, result.road.right * k, result.road.center * k)
+            result = replace(result, center_image=result.center_image * k, road=road, **dots)
         self._recorder.write(image, result, step.t, step.index)
 
     def _stop_recording(self) -> None:
@@ -408,7 +424,7 @@ class CarSession:
                 self.mode = "auto"
                 self._driven.clear()
                 self._slow_said = False
-                if self.mount == UNMEASURED:    # C never measured it (it drives all the same)
+                if self.measure_camera and self.mount == CAR_MOUNT:     # not measured yet (it drives all the same)
                     self.show("Camera angle not measured: stop and press C")
         elif action == Action.EMERGENCY_STOP:
             # the speed lock stays: after SPACE, M again goes on at the locked speed, not at
@@ -441,17 +457,20 @@ class CarSession:
             if not self.menu_open:
                 self._to_manual_at_rest()
         elif action == Action.MENU_UP:
-            self.menu_index = (self.menu_index - 1) % len(CAR_MENU_ITEMS)
+            self.menu_index = (self.menu_index - 1) % len(self.menu_items)
         elif action == Action.MENU_DOWN:
-            self.menu_index = (self.menu_index + 1) % len(CAR_MENU_ITEMS)
+            self.menu_index = (self.menu_index + 1) % len(self.menu_items)
         elif action == Action.MENU_SELECT:
-            item = CAR_MENU_ITEMS[self.menu_index]
+            item = self.menu_items[self.menu_index]
             self.menu_open = False
             self._to_manual_at_rest()
             if item == "Resume":
                 self.paused = False
             elif item == "Restart":
                 self.handle(Action.RESTART)
+            elif item == MAIN_MENU:
+                self.want_title = True
+                self.close()                    # the car stops now, not when the title is drawn
             elif item == "Quit":
                 self.handle(Action.QUIT)
         elif action == Action.QUIT:

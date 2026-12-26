@@ -56,7 +56,8 @@ class LaneEstimate:
     uturn_lateral_cm: Optional[float] = None  # ...and how far it is to the side, + = right
     uturn_seen_cm: float = 0.0                # ...how far the car drove with it in view, not only remembered
     left_lock_end_cm: Optional[float] = None  # a full lock to the left begun now: where beside the road's center it
-                                              # would end, + = the corner's outer side (driver/turn_plan.lock_end)
+                                              # would end, + = the corner's outer side (driver/turn_plan.lock_end); in
+                                              # a left lock: where it ends if it goes on (path_open_cm)
     right_lock_end_cm: Optional[float] = None # ...and one to the right (with path_wait)
 
 
@@ -194,6 +195,7 @@ class LaneFinder:
         self.prev_ys: Optional[np.ndarray] = None      # ...and the rows of its points
         self.rejected_jumps = 0                 # jumps rejected in a row
         self.odd_widths = 0                     # width measurements ignored in a row
+        self.ink: Optional[np.ndarray] = None   # this view's line pixels (the overlay draws the road on them)
         self.pursuit_cm: Optional[float] = None  # distance of the steering point (None: steer_lookahead_cm),
                                                  # set by the driver from the speed
 
@@ -778,6 +780,7 @@ class LaneFinder:
         p = self.p
         h, w = valid.shape
         mask, joints = find_lines(bev, valid, p) if lines is None else lines
+        self.ink = mask
 
         known_width = self.width_px is not None
         width = self.width_px if known_width else p.startup_width_frac_of_bev * w

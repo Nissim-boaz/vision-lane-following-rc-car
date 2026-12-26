@@ -7,7 +7,7 @@ core.car_specs.SPEED_TABLE is now measured on floor tiles (tools/tile_odometry.p
 
     python -m tools.speed_from_video --video output/car_..._original.mp4 --csv output/car_....csv
 
-The camera (lens and mount after C) is read from the recording's car_X_camera.json when it is
+The camera (lens and mount) is read from the recording's car_X_camera.json when it is
 there (or --camera-file), so the distances are seen as the car saw them.
 
 Frames less than SETTLE_S after the command changed (the car answers late), frames
@@ -21,7 +21,7 @@ least SETTLE_S): the time from the change until the speed has gone 10, 63 and 90
 way to the new speed. 10 % is about the delay before the car answers; 63 % minus it is the
 time constant of the build-up (sim/params.py: speed_delay_s, speed_tau_up_s, speed_tau_down_s).
 
-To measure: record, press C, then in Auto lock the speed with a digit key (3 = 30 %, ...,
+To measure: record, and in Auto lock the speed with a digit key (3 = 30 %, ...,
 0 = 100 %) and let the driver lap the track for 10 s or more at each speed.
 """
 

@@ -44,8 +44,22 @@ SWING_S = 0.07          # ...from straight ahead: from the other full lock the w
 SIGHTINGS = 5           # so many frames must agree before a lock begins on the path's word...
 MATCH_CM = 2.0          # ...each within this of where the car's motion puts the last ones
 GAIN = 0.4              # how far one frame moves the estimate
-MISSES = 3              # frames in a row that disagree start the estimate over (from the last one)
+MISSES = 3              # frames in a row that disagree start the estimate over (from the last one)...
 BLIND_FRAMES = 12       # ...and so many without any answer drop it
+LINE_SIGHTINGS = 3      # instead of SIGHTINGS where a line across shows the same corner (path_lock_again): at 16 cm/s
+                        # five frames took 4 cm (run 20261225_123822, 93.4 s)
+AGAIN_S = 1.0           # a left lock this soon after another left turn is the second of two (0.2-0.6 s on the pink mat;
+                        # 0.8-1.8 s in run 20261225_134705, where the car crept: more changes no lock of that drive)
+# A left lock is opened (path_open_cm) by where it will end as the path shows it in this part of the turn: before, the
+# wheels have not answered yet; beyond, the path's end is often the next bend's (in most of the 20 left locks of
+# three drives, 2026-12-25)
+OPEN_DEG = (5.0, 35.0)
+OPEN_ANSWER_DEG = 15.0  # ...so far the car turns on until its wheels are straight (0.25 s at 60 deg/s)
+OPEN_LEAST_CM = 1.5     # ...for less than this it goes on as it is...
+OPEN_MAX_CM = 6.0       # ...and it goes straight for this at most
+OPEN_READINGS = 5       # ...by so many readings at least, the last of which must ask for it too. By three, 3 of the 6
+                        # openings in 59 recorded left locks (2026-12-25) came from a misread first frame, for 2.7-3.5 cm:
+                        # after one of them the path read -5.9, -2.6, -5.3 and -2.9
 ENDS_KEEP_CM = 3.0      # LockEnds: a reading counts until the car has driven this far since (0.6-0.8 s)...
 ENDS_READINGS = 9       # ...at most the last so many...
 ENDS_LEAST = 3          # ...and so many must be there. On the white board of 20261224_145116 the readings
@@ -69,8 +83,9 @@ RIGHT_TURN_DEG = 50.0   # a right corner is read from this much of its bend in v
 # drives of 2026-12-22/23 it was 2.9-28 cm for the true ones (in the turn before the U-turn 5-16.5) and
 # 1.1 cm at most for the false ones: the second left corner's inner edge at the lens's dark corner (144744,
 # 261.4 s; 230502, 62.6 s), two lines cut off by the view's side in the first right turn (144744, 223.7 s).
-# At a right lock any tip still ahead does (a real U-turn's was seen in 4 frames, run 20261222_190012). A
-# way and not a time or a number of frames: a faster car or a slower computer sees less of the same tip
+# At a right lock any tip still ahead does (a real U-turn's was seen in 4 frames, run 20261222_190012), unless
+# uturn_tip_seen_cm asks for more. A way and not a time or a number of frames: a faster car or a slower computer
+# sees less of the same tip
 TIP_SEEN_CM = 2.0
 # The way out of a turn into a U-turn the other way (UturnApproach), measured on three filmed drives
 APPROACH_FAR_CM = 16.0  # the lane's heading is the road's before the U-turn while the island's tip is this
@@ -94,9 +109,9 @@ def lock_radius_cm(side: int, params: Params) -> float:
 
 
 def lock_end(path: Optional[Path], side: int, lag_cm: float, params: Params,
-             min_turn_deg: float = MIN_TURN_DEG) -> Optional[float]:
+             min_turn_deg: float = MIN_TURN_DEG, full_deg: float = FULL_DEG) -> Optional[float]:
     """A full lock to side begun now, after lag_cm straight on: how far (cm) from the road's center the
-    rear axle is once it has turned as far as the road does (FULL_DEG at most), + = to the corner's
+    rear axle is once it has turned as far as the road does (full_deg at most), + = to the corner's
     outer side. None when the path shows no such corner (of min_turn_deg at least)."""
     if path is None or len(path.xy) < MIN_POINTS:
         return None
@@ -105,13 +120,18 @@ def lock_end(path: Optional[Path], side: int, lag_cm: float, params: Params,
     ahead = xy[:, 1] > -back - 1.0
     if not ahead.any():
         return None
-    turn = min(FULL_DEG, float(bend[ahead].max()))
+    turn = min(full_deg, float(bend[ahead].max()))
     if turn < min_turn_deg:
         return None
     a, r = math.radians(turn), lock_radius_cm(side, params)
     x, y = side * r * (1 - math.cos(a)), -back + lag_cm + r * math.sin(a)
     k = int(np.argmax(ahead & (bend >= turn - 1e-6)))        # where the road first points that way
     return float(side * ((y - xy[k, 1]) * math.sin(side * a) - (x - xy[k, 0]) * math.cos(a)))
+
+
+def turn_end(path: Optional[Path], side: int, turned_deg: float, params: Params) -> Optional[float]:
+    """lock_end for a full lock that has turned turned_deg so far: where it ends if it goes on."""
+    return lock_end(path, side, 0.0, params, MIN_TURN_DEG - turned_deg, FULL_DEG - turned_deg)
 
 
 def tip_lock_end(tip_cm: float, road_cm: float, side: int, lag_cm: float, params: Params) -> float:
@@ -187,6 +207,10 @@ class LockEnds:
         """Where a lock begun now would end; None: too few readings."""
         return float(np.median([end for _, end in self._ends])) if len(self._ends) >= ENDS_LEAST else None
 
+    def sure_cm(self, readings: int) -> Optional[float]:
+        """The same by so many readings at least, and no farther to the inner side than the last one says."""
+        return max(self.end_cm, self._ends[-1][1]) if len(self._ends) >= max(readings, ENDS_LEAST) else None
+
 
 class LockPlan:
     """The predicted end of a lock to one side, followed over the frames."""
@@ -215,10 +239,14 @@ class LockPlan:
             if self.end_cm is None or self._misses >= MISSES:
                 self.end_cm, self.sightings, self._misses = seen_cm, 1, 0
 
-    def ready(self, wanted_cm: float) -> bool:
-        """Lock now: enough frames, the last one too, agree that it ends at wanted_cm or past it."""
-        return (self.end_cm is not None and self.sightings >= SIGHTINGS and self._misses == 0
-                and wanted_cm <= self.end_cm <= wanted_cm + LATE_CM)
+    def ready(self, wanted_cm: float, line: bool = False, again_frames: int = 0) -> bool:
+        """Lock now: enough frames, the last one too, agree that it ends at wanted_cm or past it. line: a line
+        across shows the same corner: fewer frames will do, and one understood late is believed. again_frames
+        (path_again_frames): so many that agree will do, and one frame after them may be missing or odd, with a line
+        across too."""
+        enough = LINE_SIGHTINGS if line else again_frames or SIGHTINGS
+        return (self.end_cm is not None and self.sightings >= enough and self._misses <= (1 if again_frames else 0)
+                and self.end_cm >= wanted_cm and (line or self.end_cm <= wanted_cm + LATE_CM))
 
 
 class UturnApproach:

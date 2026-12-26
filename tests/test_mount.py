@@ -7,8 +7,8 @@ import pytest
 
 from core import car_specs
 from driver.birdseye import BirdsEye
-from driver.camera import Mount, car_calibration
-from driver.mount import MountCalibration, line_core, road_points, vanishing_point
+from driver.camera import CAR_MOUNT, Mount, car_calibration
+from driver.mount import MountCalibration, check_usual, line_core, road_points, vanishing_point
 from driver.params import Params
 from driver.simple.points import DASH
 from tests.synth import STYLES, make_bev, render_frame
@@ -98,6 +98,18 @@ def test_a_mount_beyond_3_degrees_is_refused():
     assert r.mount == Mount()
 
 
+@pytest.mark.parametrize("yaw", [9.0, -9.0])
+def test_a_camera_turned_far_is_measured_only_to_say_so(yaw):
+    img = road_frame(Mount(yaw_deg=yaw))
+    refused = measure([img] * 20)
+    assert not refused.ok and "side" in refused.reason
+    be = BirdsEye(P, P.calibration("car"))
+    cal = MountCalibration(be, P, max_yaw_deg=None)
+    for k in range(20):
+        cal.add(road_points(img, be, P), k * 0.05)
+    assert cal.result().ok and cal.result().mount.yaw_deg == pytest.approx(yaw, abs=0.5)
+
+
 @pytest.mark.parametrize("row, ok", [(195.0, True), (201.0, False)])
 def test_a_horizon_far_from_the_cameras_usual_row_is_refused(row, ok):
     """A road that narrows ahead looks like a camera that points higher. On the second white board C gave 197.5, 200.3 and
@@ -107,6 +119,15 @@ def test_a_horizon_far_from_the_cameras_usual_row_is_refused(row, ok):
     for k in range(25):
         cal.add(road_points(road_frame(Mount(horizon_row=row)), be, P), k * 0.05)
     assert cal.result().ok == ok
+
+
+@pytest.mark.parametrize("row, yaw, ok", [(194.5, 2.8, True), (196.8, 0.2, True), (189.4, 1.1, True),
+                                          (192.0, 5.0, False), (192.0, -5.9, False)])
+def test_one_look_at_a_road_only_says_whether_the_camera_was_turned(row, yaw, ok):
+    # the first three: key C in runs 20261225_121916, _130138 and _013529, where the camera looked as it always does
+    r = check_usual(Mount(row, yaw, CAR_MOUNT.roll_deg), CAR_MOUNT)
+    assert r.ok == ok and r.mount == CAR_MOUNT
+    assert ok or f" {'right' if yaw > 0 else 'left'} " in r.reason
 
 
 def test_a_moving_vanishing_point_is_refused():

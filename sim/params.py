@@ -117,17 +117,21 @@ def old_speed_params(**changes) -> SimParams:
 
 def real_car_params(**changes) -> SimParams:
     """The car as it drives on the real mat: seen through its measured lens, at the height measured
-    with it, by a camera that leans as the car's does, at the frame rate its driver really gets (0.07 s
-    from frame to frame, the median of twelve drives of 2026-12-22/23). With the delays of two frames
-    and one, the driver sees half the turn rate about 0.26 s after a full-lock command; on the car it
-    was 0.25 s, and all of it after 0.4 s (56 locks). The car's speeds on the mat come with the track:
-    Track.surface.
+    with it, by a camera that leans as the car's does, at the frame rate its driver really gets: 24 a
+    second, the median of 40 drives of 2026-12-24/25 (20 to 25; in twelve drives of 2026-12-22/23 it was
+    15). With the delays of two frames and one, and wheels that swing from the middle to a full lock in 0.07-0.09 s,
+    the driver sees half the turn rate 0.16 s after the picture it gave a full-lock command on, as on the
+    car (73 locks in four drives of 2026-12-25; 0.25 s at 15 frames a second). The motor hears a new
+    throttle 0.24 s after that picture, and then its time constant is 0.45 s for more and 0.3 s for less
+    (three filmed drives of 2026-12-24/25). At 15 frames a second and with the slower motor of
+    2026-12-13 the car left real_board with the fast settings, which the real one does not. The car's
+    speeds on the mat come with the track: Track.surface.
     The mat and its floor have the colours its camera sees (sim/draw.py: MAT_RANGE, stone_tiles), and
-    the lines are as dark as in five of those drives: 0.22-0.33 of the road's light near the car and
+    the lines are as dark as in five drives of 2026-12-22/23: 0.22-0.33 of the road's light near the car and
     0.30-0.46 far ahead (0.28 and 0.30 here; 0.12 and 0.15 without the shine)."""
-    real = dict(lens=True, cam_height_cm=car_specs.LENS_CAMERA_HEIGHT_CM, cam_roll_deg=car_specs.CAMERA_ROLL_DEG, fps=15.0,
-                video_delay_frames=2, command_delay_frames=1, ink_shine=0.18, throttle_bytes=True,
-                steer_bytes=True)
+    real = dict(lens=True, cam_height_cm=car_specs.LENS_CAMERA_HEIGHT_CM, cam_roll_deg=car_specs.CAMERA_ROLL_DEG, fps=24.0,
+                video_delay_frames=2, command_delay_frames=1, steer_rate_deg_s=200.0, speed_delay_s=0.115,
+                speed_tau_up_s=0.45, speed_tau_down_s=0.3, ink_shine=0.18, throttle_bytes=True, steer_bytes=True)
     real.update(changes)
     return SimParams(**real)
 

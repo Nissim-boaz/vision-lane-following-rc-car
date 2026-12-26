@@ -7,6 +7,9 @@ itself still knows nothing about files.
         shown = rec.write(frame, result, t, index)
 
 BackgroundRecorder saves on its own thread, for a car that must not wait for the files.
+
+The videos play as fast as it was: a live camera's pictures come unevenly, so each gets its own time (core/mp4.py)
+when the recording is closed.
 """
 
 from __future__ import annotations
@@ -15,20 +18,36 @@ import csv
 import queue
 import threading
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
 
 from core.controls import CSV_COLUMNS, Command, csv_row
+from core.mp4 import set_durations
 from driver.driver import DriveResult
 from driver.overlay import draw
+
+OUTAGE_S = 2.0          # no picture for longer: the car's video was gone, and the recording's skips that time
 
 
 def read_commands(path: Union[str, Path]) -> List[Command]:
     """The commands of a recorded run's CSV, one per frame, in frame order."""
     with open(path, newline="", encoding="utf-8") as f:
         return [Command(float(row["wheel"]), float(row["speed"])) for row in csv.DictReader(f)]
+
+
+def read_times(path: Union[str, Path]) -> List[float]:
+    """When each picture of a recorded run was taken (s), from its CSV."""
+    with open(path, newline="", encoding="utf-8") as f:
+        return [float(row["time"]) for row in csv.DictReader(f)]
+
+
+def durations(times: Sequence[float], fps: float) -> List[float]:
+    """How long (s) a recording shows each picture, given when they were taken: until the next one. The last one, and
+    one before an outage of the video (OUTAGE_S), as long as at fps."""
+    lasted = np.diff(times)
+    return [*np.where((lasted > 0) & (lasted <= OUTAGE_S), lasted, 1 / fps), 1 / fps]
 
 
 def _writer(path: Path, fps: float, size: Tuple[int, int]) -> cv2.VideoWriter:
@@ -40,8 +59,11 @@ class Recorder:
                  frame_size: Tuple[int, int], original: bool = False):
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        self.overlay = _writer(out / f"{stem}_overlay.mp4", fps, frame_size)
-        self.original = _writer(out / f"{stem}_original.mp4", fps, frame_size) if original else None
+        self.fps = fps                      # the videos' frame rate until they are closed
+        self._times: List[float] = []
+        self._videos = [out / f"{stem}_overlay.mp4", *([out / f"{stem}_original.mp4"] if original else [])]
+        self.overlay = _writer(self._videos[0], fps, frame_size)
+        self.original = _writer(self._videos[1], fps, frame_size) if original else None
         self.csv_file = open(out / f"{stem}.csv", "w", newline="", encoding="utf-8")
         self.csv = csv.DictWriter(self.csv_file, fieldnames=CSV_COLUMNS)
         self.csv.writeheader()
@@ -53,6 +75,7 @@ class Recorder:
         shown = draw(frame, result)
         self.overlay.write(shown)
         self.csv.writerow(csv_row(t, index, result.command, result.center_offset))
+        self._times.append(t)
         return shown
 
     def close(self) -> None:
@@ -60,6 +83,19 @@ class Recorder:
         if self.original is not None:
             self.original.release()
         self.csv_file.close()
+        self._set_times()
+
+    def _set_times(self) -> None:
+        """Each picture's own time, unless they came at the frame rate (the simulator, a video file)."""
+        lasted = durations(self._times, self.fps)
+        if not self._times or np.allclose(lasted, 1 / self.fps, rtol=0, atol=0.001):
+            return
+        for path in self._videos:
+            try:
+                set_durations(path, lasted)
+            except (OSError, ValueError) as exc:
+                print(f"{path.name} plays at {self.fps:g} pictures a second, not as fast as it was ({exc})"
+                      + (": try python -m tools.true_times with its .csv file" if isinstance(exc, OSError) else ""))
 
     def __enter__(self) -> "Recorder":
         return self

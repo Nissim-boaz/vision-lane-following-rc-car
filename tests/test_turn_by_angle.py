@@ -109,10 +109,31 @@ def test_a_view_that_shows_nothing_does_not_say_that_nothing_lies_across():
     assert c.corner_since is None
 
 
+def test_a_line_far_across_the_road_does_not_hold_a_right_corner():
+    # simulated on real_board, the camera taken to look 1.2 deg farther to the right than it does: one edge in view all
+    # along, the road straight ahead at 80 deg, and the next bend's line across it 30-38 cm ahead. The lock went on to
+    # 150 deg, off the road
+    p = dataclasses.replace(ANGLE, corner_done_one_edge_right_deg=115.0, corner_done_clear_s=0.5, corner_done_line_cm=14.0)
+    far, near = (ulane(0, corner_cm=cm, conf=Confidence.ONE_EDGE, p=p) for cm in (32.0, 20.0))
+    held = turn(p, tip=False)
+    feed(held, far, 0.5, 150)                    # 75 deg
+    assert held.corner_since is not None         # without corner_done_clear_cm any line holds it
+    p = dataclasses.replace(p, corner_done_clear_cm=25.0)
+    c = turn(p, tip=False)
+    feed(c, far, 0.5, 150)
+    assert c.corner_since is None
+    c = turn(p, tip=False)
+    feed(c, near, 0.5, 150)                      # a U-turn's outer line does
+    assert c.corner_since is not None
+
+
 def test_the_cars_files_end_a_clear_right_corner_so():
     for name in ("classic_circle", "classic_circle_step1", "classic_circle_step2"):
         p = load_params(CAR_PARAMS.with_name(name + ".json"))
         assert (p.corner_done_clear_s, p.corner_done_one_edge_deg, p.corner_done_one_edge_right_deg) == (0.5, 60.0, 115.0)
+    # a line far across: only in the files of steps 11 on (the ones before stay as they were driven)
+    far = [load_params(CAR_PARAMS.with_name(f"classic_circle_step{s}.json")).corner_done_clear_cm for s in range(1, 16)]
+    assert far == [0.0] * 10 + [25.0] * 5 and Params().corner_done_clear_cm == 0.0
 
 
 def test_a_u_turn_ends_on_one_edge_at_its_own_angle_with_nothing_across_too():
@@ -389,6 +410,56 @@ def test_a_u_turn_bends_back_only_past_its_one_edge_angle():
     assert c.corner_since is None
 
 
+# --- an S-bend: the next bend goes the other way before this turn has its end (corner_other_way_deg) ---
+
+S_BEND = dataclasses.replace(PAST, corner_other_way_deg=25.0)
+
+
+def other_way(side, deg=35.0, x_cm=3.0, **kw):
+    """One edge line of a road that goes deg to the side away from the turn's."""
+    return dataclasses.replace(bent(-side * deg, x_cm=-side * x_cm, conf=Confidence.ONE_EDGE, p=S_BEND), **kw)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_a_road_that_goes_the_other_way_ends_a_short_turn(side):
+    # a left bend of 54 deg with a right one right behind it (the simulator's board:3): one edge in view, 29-49 deg
+    # to the right, and the left lock ran on to its cap of 150 deg, off the road
+    c = turn(S_BEND, side=side, tip=False)
+    t = feed(c, other_way(side), side * 1.0, 40)             # 40 deg: not sooner
+    assert c.corner_since is not None
+    feed(c, other_way(side), side * 1.0, 3, t0=t)
+    assert c.corner_since is None
+    off = turn(dataclasses.replace(S_BEND, corner_other_way_deg=0.0), side=side, tip=False)
+    feed(off, other_way(side), side * 1.0, 120)
+    assert off.corner_since is not None
+
+
+@pytest.mark.parametrize("seen", [
+    dict(deg=20.0),                                          # hardly the other way
+    dict(x_cm=1.0),                                          # the way to the steering point goes straight on
+    dict(corner_cm=15.0, corner_side=-1),                    # run 20261222_204554: a line across that goes on to the
+])                                                           # turn's own side, and one edge misread for 3 frames
+def test_a_doubtful_road_the_other_way_does_not_end_a_turn(seen):
+    c = turn(S_BEND, side=-1, tip=False)
+    feed(c, other_way(-1, **seen), -1.0, 58)                 # (past 60 deg one edge may end it as ever)
+    assert c.corner_since is not None
+
+
+def test_a_glimpse_of_a_road_the_other_way_does_not_end_a_turn():
+    c = turn(S_BEND, side=-1, tip=False)
+    t = feed(c, LOST, -1.0, 45)
+    for _ in range(10):
+        t = feed(c, other_way(-1), -1.0, 2, t0=t)            # two frames of it, again and again
+        t = feed(c, LOST, -1.0, 1, t0=t)
+    assert c.corner_since is not None
+
+
+def test_a_u_turn_does_not_end_on_a_road_that_goes_the_other_way():
+    c = turn(S_BEND)
+    feed(c, other_way(1), 1.0, 140)
+    assert c.corner_since is not None
+
+
 # turn_fast_speed: faster on the full-lock circle, slower again before the turn's end
 FAST = dataclasses.replace(ANGLE, corner_speed=6.05, speed_max=7.06, turn_fast_speed=8.07,
                            turn_fast_to_deg=35.0, uturn_fast_to_deg=125.0)
@@ -479,6 +550,36 @@ def test_a_turn_that_ends_ahead_of_time_is_fast_to_its_end():
     t = feed(c, bent(90.0, p=p), 2.4, 25)
     feed(c, bent(30.0, p=p), 2.4, 2, t0=t)
     assert c.in_corner and c.last.speed == 8.07
+
+
+# turn_leave_speed: the car speeds up again before its turn is over
+LEAVE = dataclasses.replace(AHEAD, turn_fast_to_deg=180.0, uturn_fast_to_deg=200.0,
+                            turn_leave_speed=9.24, turn_leave_deg=45.0, uturn_leave_deg=120.0)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("tip, from_deg", [(False, 45), (True, 120)])
+def test_the_last_part_of_a_turn_is_faster(tip, from_deg, side):
+    c = turn(LEAVE, side=side, tip=tip, yaw=0.0)
+    t = feed(c, LOST, side * 1.0, from_deg - 1)
+    assert (c.last.wheel, c.last.speed) == (50 + 50 * side, 8.07)
+    feed(c, LOST, side * 1.0, 1, t0=t)
+    assert (c.last.wheel, c.last.speed) == (50 + 50 * side, 9.24)
+
+
+def test_a_turn_speeds_up_only_while_the_camera_reads_its_angle():
+    c = turn(LEAVE, tip=False, yaw=0.0)
+    t = feed(c, LOST, 1.0, 60)
+    assert c.last.speed == 9.24
+    feed(c, LOST, None, 1, t0=t)
+    assert c.last.speed == LEAVE.corner_speed
+
+
+def test_without_a_speed_for_leaving_a_turn_nothing_changes():
+    c = turn(dataclasses.replace(LEAVE, turn_leave_speed=0.0), tip=False, yaw=0.0)
+    feed(c, LOST, 1.0, 60)
+    assert c.last.speed == 8.07
+    assert Params().turn_leave_speed == 0.0      # off by default
 
 
 # corner_min_deg: a fast lock may be over before corner_min_s

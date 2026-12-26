@@ -21,18 +21,21 @@ from driver.floor_speed import FloorSpeed
 from driver.lane import Confidence, LaneEstimate, LaneFinder, extend_to, far_point
 from driver.mat import MatColor
 from driver.params import Calibration, Params
-from driver.road_view import RoadView
+from driver.road_view import RoadOnLines, RoadView
 from driver.simple.params import SimpleParams
 from driver.simple.path import cm_to_bev
 from driver.simple.perception import PathFinder
 from driver.speed import CarSpeed, SpeedHold
-from driver.turn_plan import RIGHT_TURN_DEG, STEER_LAG_S, lock_end, onto_middle
+from driver.turn_plan import RIGHT_TURN_DEG, STEER_LAG_S, lock_end, onto_middle, turn_end
+
+
+ROAD_AHEAD_CM = 26.0        # the overlay draws the road up to this far along it (the lane's center line ends about there)
 
 
 @dataclass
 class DriveResult:
     command: Command
-    center_image: np.ndarray        # (N, 2) lane center in the input frame's pixels
+    center_image: np.ndarray        # (N, 2) lane center in the input frame's pixels, as drawn: on the dashes seen
     center_offset: Optional[float]  # for the CSV; None when the lane is lost
     confidence: Confidence
     bev: np.ndarray                 # bird's-eye view (for the debug view)
@@ -55,6 +58,7 @@ class Driver:
         self.birdseye = BirdsEye(params, calibration)
         self.yaw = self._camera_yaw(calibration)   # with turn_by_angle: the car's yaw from its camera
         self.lane_finder = LaneFinder(params, self.birdseye.px_per_cm, self.birdseye.near_cm)
+        self.road_on_lines = RoadOnLines(params, self.birdseye)     # the road as the overlay draws it
         self.controller = Controller(params)
         self.mat = MatColor(params) if params.mat_color else None   # which lines are on the mat
         self.path_finder = None                  # with along_path: the path along the road (#50)
@@ -72,6 +76,7 @@ class Driver:
         self.birdseye = BirdsEye(self.params, calibration)
         self.yaw = self._camera_yaw(calibration)
         self.lane_finder = LaneFinder(self.params, self.birdseye.px_per_cm, self.birdseye.near_cm)
+        self.road_on_lines = RoadOnLines(self.params, self.birdseye)
         self.floor = self._floor_speed()
         if self.path_finder is not None:
             self.path_finder.new_view()
@@ -125,8 +130,9 @@ class Driver:
         drive calls this before each step, so the path memory moves as the car did."""
         self._ran = cmd
 
-    def step(self, frame: np.ndarray, t: float) -> DriveResult:
-        """Process one BGR frame of any size, taken at time t (seconds)."""
+    def step(self, frame: np.ndarray, t: float, draw: bool = True) -> DriveResult:
+        """Process one BGR frame of any size, taken at time t (seconds). draw=False leaves out where the overlay
+        draws the road: the real car's window adds that (drawn) after the command went out."""
         h, w = frame.shape[:2]
         small = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT), interpolation=cv2.INTER_AREA)
         yaw = None
@@ -155,6 +161,11 @@ class Driver:
             lane = self._with_path(lane, path, t)
             if self.params.path_lock and not self.controller.in_corner:
                 lane = self._with_lock_ends(lane, path)
+            elif self.controller.may_open:
+                width = lane.road_width_cm or self.path_finder.width.value
+                middle = onto_middle(path, self.path_finder.last_points, width)
+                lane = replace(lane, left_lock_end_cm=turn_end(path if middle is None else middle, -1,
+                                                               self.controller.turned_deg, self.params))
         tip = (self.path_finder.tips.active()
                if self.params.uturn_cue and self.path_finder is not None else None)
         if tip is not None:
@@ -167,16 +178,22 @@ class Driver:
         if tip is not None and self.controller.in_corner and self.controller.corner_side == tip.side:
             self.path_finder.tips.clear()                # the U-turn's own full lock: the tip did its work
 
-        center = np.zeros((0, 2))
-        if len(lane.center_bev):
-            center = self._to_frame(lane.center_bev, w, h)
-        target = self._cm_to_frame(lane.target_cm, w, h)
-        far = self._cm_to_frame(lane.far_point_cm, w, h) if lane.confidence != Confidence.LOST else None
-        road_bev = self._road_bev(lane)
-        road = RoadView(self._project(road_bev.left, w, h), self._project(road_bev.right, w, h))
-        return DriveResult(command, center, lane.center_offset, lane.confidence, bev, lane, target,
-                           road, road_bev, far, self._cm_to_frame(tip.apex, w, h) if tip is not None else None,
-                           self.controller.turned_deg, yaw, way)
+        result = DriveResult(command, np.zeros((0, 2)), lane.center_offset, lane.confidence, bev, lane,
+                             turned_deg=self.controller.turned_deg, yaw_deg=yaw, way_cm=way)
+        self._to_draw = (path, tip, small, (w, h))
+        return self.drawn(result) if draw else result
+
+    def drawn(self, result: DriveResult) -> DriveResult:
+        """The last step's result with what the overlay draws: about 2 ms that no command has to wait for."""
+        path, tip, small, (w, h) = self._to_draw
+        lane = result.lane
+        road_bev = self._road_bev(lane, path, small)
+        road = RoadView(*(self._project(line, w, h) for line in (road_bev.left, road_bev.right, road_bev.center)))
+        center = road_bev.center if len(road_bev.center) else lane.center_bev
+        far = self._cm_to_frame(lane.far_point_cm, w, h, on_center=True) if lane.confidence != Confidence.LOST else None
+        return replace(result, center_image=self._to_frame(center, w, h) if len(center) else result.center_image,
+                       target_image=self._cm_to_frame(lane.target_cm, w, h, on_center=True), road=road, road_bev=road_bev,
+                       far_image=far, uturn_image=self._cm_to_frame(tip.apex, w, h) if tip is not None else None)
 
     def _with_lock_ends(self, lane: LaneEstimate, path) -> LaneEstimate:
         """The lane with where a full lock begun now would end, by the path along the road. With path_wait
@@ -252,38 +269,42 @@ class Driver:
         lane_out = lane.target_cm is None or side * lane.target_cm[0] < -half
         return lane_out and side * path_target[0] >= -half
 
-    def _cm_to_frame(self, point_cm: Optional[Tuple[float, float]], w: int, h: int) -> Optional[Tuple[float, float]]:
-        """A (lateral, forward) cm point -> its pixel in a w x h frame, or None when outside it."""
+    def _cm_to_frame(self, point_cm: Optional[Tuple[float, float]], w: int, h: int,
+                     on_center: bool = False) -> Optional[Tuple[float, float]]:
+        """A (lateral, forward) cm point -> its pixel in a w x h frame, or None when outside it.
+        on_center: a point of the center line, drawn where the overlay draws that line."""
         if point_cm is None:
             return None
         lateral, forward = point_cm
         bev_px = np.array([[self.birdseye.width_px / 2 + lateral * self.birdseye.px_per_cm,
                             self.birdseye.forward_cm_to_row(forward)]])
+        if on_center:
+            bev_px = self.road_on_lines.with_center(bev_px)
         inside = self._to_frame(bev_px, w, h)
         return (float(inside[0, 0]), float(inside[0, 1])) if len(inside) else None
 
-    def _road_bev(self, lane: LaneEstimate) -> RoadView:
-        """The road this driver believes in, for the overlay only: its center line with half the
-        road's width to each side (the width it measured, or the one it starts with)."""
-        c = np.asarray(lane.center_bev, float)
-        if len(c) < 2:
-            return RoadView.empty()
+    def _road_bev(self, lane: LaneEstimate, path, small: np.ndarray) -> RoadView:
+        """The road this driver believes in, for the overlay only: the way it goes and the width it measured (or the one
+        it starts with), on the lines seen there (driver/road_view.py)."""
         if lane.road_width_cm is not None:
             width_px = lane.road_width_cm * self.birdseye.px_per_cm
         else:
             width_px = self.params.startup_width_frac_of_bev * self.birdseye.width_px
-        tangent = np.gradient(c, axis=0)
-        tangent /= np.maximum(np.hypot(tangent[:, 0], tangent[:, 1]), 1e-9)[:, None]
-        right = np.stack([-tangent[:, 1], tangent[:, 0]], axis=1)   # forward is up (y falls): turn it right
-        half = right * width_px / 2
-        # kept between the view's near and far rows: a center line running sideways along the
-        # bottom (in a full-lock turn) puts one border behind the camera, and the projection
-        # flips such points up into the sky (2026-12-22 run 120538)
-        rows = (0.0, float(self.birdseye.height_px))
-        left, right_border = c - half, c + half
-        left[:, 1] = np.clip(left[:, 1], *rows)
-        right_border[:, 1] = np.clip(right_border[:, 1], *rows)
-        return RoadView(left, right_border)
+        return self.road_on_lines.view((lane.center_bev, self._along_the_path(lane, path)), width_px, self.lane_finder.ink,
+                                       small)
+
+    def _along_the_path(self, lane: LaneEstimate, path) -> np.ndarray:
+        """The path along the road, which goes around the corners ahead, in pixels of the bird's-eye view; empty when there
+        is none, or the lane is lost."""
+        if path is None or len(lane.center_bev) == 0:
+            return np.zeros((0, 2))
+        ahead = np.flatnonzero(path.xy[:, 1] >= self.birdseye.near_cm)
+        if len(ahead) == 0:
+            return np.zeros((0, 2))
+        back = np.flatnonzero(path.xy[ahead[0]:, 1] < self.birdseye.near_cm)     # where it comes back (a U-turn)
+        end = len(path.xy) if len(back) == 0 else ahead[0] + back[0]
+        end = min(end, int(np.searchsorted(path.s, path.s[ahead[0]] + ROAD_AHEAD_CM)))
+        return cm_to_bev(self.birdseye, path.xy[ahead[0]:end])
 
     def _project(self, bev_px: np.ndarray, w: int, h: int) -> np.ndarray:
         """BEV pixels -> pixels of a w x h frame, all of them (the band may reach past the frame)."""

@@ -13,7 +13,8 @@ from driver.params import Params
 from driver.simple.memory import move_points
 from driver.simple.path import Path
 from driver.turn_plan import (TIP_SEEN_CM, UTURN_TIP_CM, APPROACH_FAR_CM, APPROACH_PULL_DEG, APPROACH_SHORT_DEG,
-                              APPROACH_SIGHTINGS, STEER_LAG_S, LockPlan, UturnApproach, lock_end, lock_radius_cm)
+                              APPROACH_SIGHTINGS, STEER_LAG_S, LockPlan, UturnApproach, lock_end, lock_radius_cm,
+                              turn_end)
 from tests.synth import corner_chain
 from tests.test_far_point import lane, run
 from tests.test_uturn import U, frame, ulane
@@ -92,6 +93,14 @@ def test_an_end_seen_at_once_far_past_the_wanted_place_is_not_believed():
     for _ in range(20):
         plan.update(6.0, 0.0)
         assert not plan.ready(-1.0)
+
+
+def test_an_end_past_the_wanted_place_is_believed_when_a_line_shows_the_corner_too():
+    plan = LockPlan()
+    for n in range(3):
+        assert not plan.ready(-1.0, line=True)
+        plan.update(6.0, 0.0)
+    assert plan.ready(-1.0, line=True) and not plan.ready(-1.0)
 
 
 def test_a_few_odd_frames_do_not_start_a_lock():
@@ -186,6 +195,65 @@ def test_a_path_that_shows_the_next_left_corner_needs_a_shorter_rest():
             c.step(ahead(-0.8, p=p) if by_path else lane(0.0, corner_cm=15.0, corner_side=-1, p=p), t)
             c.last = Command.stop()
         assert c.corner_side == -1 and t == pytest.approx(rest_s, abs=0.1)
+
+
+@pytest.mark.parametrize("on, line_cm, ended_s, last, begins", [
+    (True, 2.0, 0.0, -1, True), (False, 2.0, 0.0, -1, False),
+    (True, -1.0, 0.0, -1, True), (False, -1.0, 0.0, -1, False),                 # near enough for a lock of its own, which rests
+    (True, None, 0.0, -1, False), (True, 2.0, -1.0, -1, False), (True, 2.0, 0.0, 1, False)])
+def test_the_second_of_two_left_corners_may_be_late_when_a_line_shows_it_too(on, line_cm, ended_s, last, begins):
+    # run 20261225_123822, 93.6 s: the car came out of the first left corner wide, the second one was known 3 cm
+    # late, and the lock waited for the line across until corner_rest_s was over: 5 cm too near the U-turn's island
+    p = dataclasses.replace(ON, path_rest_s=0.2, path_lock_again=on)
+    c, t = Controller(p), 0.0
+    c._corner_end_t, c._corner_end_side = ended_s, last
+    seen = dict(corner_cm=p.corner_turn_left_cm + line_cm, corner_side=-1) if line_cm is not None else {}
+    while c.corner_since is None and t < 0.9:
+        t += 0.04
+        c.step(ahead(p.path_lock_left_cm + 4.0, p=p, **seen), t)
+        c.last = Command.stop()
+    assert (c.corner_side == -1) == begins
+    if begins:
+        assert t == pytest.approx(p.path_rest_s, abs=0.05)
+
+
+@pytest.mark.parametrize("frames, last, begins", [(4, -1, True), (0, -1, False), (4, 1, False), (5, -1, False)])
+@pytest.mark.parametrize("odd_cm", [None, -7.0])
+def test_the_second_of_two_left_corners_needs_fewer_frames_that_agree(frames, last, begins, odd_cm):
+    # run 20261225_134705, 21.0 s: four frames agreed, the next one was odd, then the path was out of sight for 0.4 s
+    p = dataclasses.replace(ON, path_rest_s=0.2, path_lock_again=True, path_again_frames=frames, path_lock_left_cm=-2.5)
+    c = Controller(p)
+    c._corner_end_t, c._corner_end_side = -0.7, last
+    for i in range(4):
+        c.step(ahead(-2.6, p=p), 0.04 * i)
+        c.last = Command.stop()
+        assert c.corner_since is None
+    c._plan.end_cm = -2.4                                       # (it has come nearer)
+    c.step(ahead(odd_cm, p=p), 0.16)
+    assert (c.corner_side == -1) == begins
+
+
+def test_nor_does_the_second_left_corner_begin_by_memory_alone_or_far_too_late():
+    for end_cm, driven_cm, ready in ((-2.6, (0.2,), True), (-2.6, (0.0, 0.2), False), (2.0, (0.0,), False)):
+        plan = LockPlan()
+        for _ in range(5):
+            plan.update(end_cm, 0.0)
+        for cm in driven_cm:                                    # the path is out of sight, for one frame or for two
+            assert not plan.ready(-2.5, again_frames=4)
+            plan.update(None, cm)
+        assert plan.ready(-2.5, again_frames=4) == ready
+
+
+def test_a_line_that_names_no_side_shows_no_second_left_corner():
+    # the far point's word may be from before the first one: it counts for corner_side_keep_s
+    p = dataclasses.replace(ON, path_rest_s=0.2, path_lock_again=True, corner_side_from_far=True)
+    c, t = Controller(p), 0.0
+    c._corner_end_t, c._corner_end_side, c._far_side, c._far_side_t = 0.0, -1, -1, 0.0
+    while c.corner_since is None and t < 0.55:
+        t += 0.04
+        c.step(ahead(p.path_lock_left_cm + 4.0, p=p, corner_cm=p.corner_turn_left_cm + 2.0, corner_side=0), t)
+        c.last = Command.stop()
+    assert c.corner_since is None and c._seen_side == -1
 
 
 @pytest.mark.parametrize("by_line, turned_deg", [(False, 45.0), (True, 15.0)])
@@ -376,12 +444,12 @@ ON_TO = dataclasses.replace(U, corner_on_to_uturn=True, turn_by_angle=True, on_m
 
 
 def comes_out(x_cm, u=1, camera=True, bends=True, tip_side=None, lost_from_deg=math.inf, p=None, deg=1.0, cm_s=None,
-              seen_cm=None, c=None):
+              seen_cm=None, c=None, other_way=()):
     """A turn to -u at deg a frame that comes round x_cm beside the island of a U-turn to u: the
     controller when the turn has ended, the time, how far past the road's direction the nose is and how far
     before the tip the rear axle is. tip_side: what the last 25 deg name; lost_from_deg: neither lane nor tip
     is in view from there on; cm_s: the measured speed; seen_cm: driven with the tip in view; c: a controller that
-    drove before."""
+    drove before; other_way: the frames (deg past the road) that show a road 35 deg to the U-turn's side."""
     p = p or ON_TO
     c, r, y0 = c or Controller(p), lock_radius_cm(-u, p), 14.0
     turn_cm = p.corner_turn_left_cm if u > 0 else p.corner_turn_cm
@@ -400,6 +468,8 @@ def comes_out(x_cm, u=1, camera=True, bends=True, tip_side=None, lost_from_deg=m
                                    uturn_cm=apex[1], uturn_lateral_cm=apex[0])
         if seen_cm is not None:
             near = dataclasses.replace(near, uturn_seen_cm=seen_cm)
+        if past in other_way:
+            near = dataclasses.replace(near, heading_deg=u * 35.0, target_cm=(u * 3.0, 12.0))
         if past >= lost_from_deg:
             near = lane(None, conf=Confidence.LOST, p=p)
         c.take_yaw(-u * deg if camera else None)
@@ -443,6 +513,32 @@ def test_a_fast_turn_into_a_u_turn_ends_earlier_by_what_the_car_still_turns(u, s
     assert late - past == pytest.approx(45.0 * (0.25 + 0.04 * (fast.corner_done_frames - 1)), abs=3.0)
     if seen_cm is None:
         assert c._ahead_side == u and c._ahead_past == pytest.approx(past, abs=0.5)
+
+
+@pytest.mark.parametrize("u", [1, -1])
+def test_a_turn_goes_on_until_the_place_of_the_island_it_sees_is_known(u):
+    # run 20261225_121916: the lane's word ended it after 70 and 74 deg, the tip in view for 3 frames, and the car came
+    # into the U-turn 11 and 21 deg short; in the lap where the place was known it went on to 98 deg
+    x, p = lock_radius_cm(u, ON_TO), dataclasses.replace(ON_TO, steer_ahead_s=0.25)
+    waits = dataclasses.replace(p, uturn_wait_deg=85.0)
+    early, late = (comes_out(x, u, p=q, deg=1.8, seen_cm=1.0)[2] + 80.0 for q in (p, waits))      # how far it turned
+    assert early < 70.0 and 84.0 <= late <= 88.0
+    # the lane said that the turn may end: at 85 deg it does, whatever is in view then (simulated, it went on to 150)
+    c, t, past, _ = comes_out(x, u, p=waits, deg=1.8, seen_cm=1.0, lost_from_deg=-5.0)
+    assert 84.0 <= past + 80.0 <= 88.0 and c.last.wheel == 50.0                                    # ...and straight on
+    c._open_cm = 1.0                                                                              # (path_open_cm)
+    run(c, [lane(0.0, corner_cm=10.0, corner_side=u, p=waits)] * waits.corner_line_frames, t0=t + 1.0)
+    assert c.corner_side == u and not c._end_waits and c._open_cm is None                          # the next lock starts anew
+    assert comes_out(x, u, p=waits, deg=1.8)[2] == comes_out(x, u, p=p, deg=1.8)[2]               # known: no wait
+
+
+@pytest.mark.parametrize("u", [1, -1])
+def test_a_road_the_other_way_does_not_end_the_turn_before_a_u_turn_whose_place_is_known(u):
+    # (corner_other_way_deg is for a bend without an island behind it, or whose island's place is not known)
+    p, frames = dataclasses.replace(ON_TO, corner_other_way_deg=25.0), range(-20, -16)
+    x = lock_radius_cm(u, p)
+    assert leaves_at(x, u, p=p, other_way=frames) == leaves_at(x, u, other_way=frames)
+    assert leaves_at(x, u, p=p, other_way=frames, seen_cm=1.0) == -18.0
 
 
 def test_a_fast_turn_into_a_u_turn_ends_earlier_by_the_wheels_swing():
@@ -569,3 +665,56 @@ def test_the_lane_says_where_the_islands_tip_is():
         r = d.step(frame(corner_chain(9.0, 180.0, 1, 20.0, after_cm=40.0)), 0.04 * i)
     assert r.lane.uturn_side == 1
     assert r.lane.uturn_lateral_cm == pytest.approx(9.0, abs=1.0)       # the middle of the U-turn: one radius to the side
+
+
+def straight_in_a_left_lock(ends_cm, on=True):
+    """How far (cm) a left lock's wheels are straight when the path says in its frames, from 5 deg on, that it ends
+    there (the last one goes on)."""
+    p = dataclasses.replace(ON, turn_by_angle=True, path_lock_left_cm=-2.5, path_open_cm=-3.0 if on else 0.0)
+    c, t = Controller(p), 0.0
+    while c.corner_since is None and t < 1.0:
+        t += 0.04
+        c.step(ahead(-2.0, p=p), t)
+    assert c.corner_side == -1
+    straight, turned, wheels, ends = 0.0, 0.0, [], list(ends_cm)
+    while turned < 40.0:
+        turned += 2.0
+        c.take_yaw(-2.0)
+        c.take_speed(20.0, 0.8, 20.0)                           # 20 cm/s: 0.8 cm a frame
+        t += 0.04
+        end = (ends.pop(0) if len(ends) > 1 else ends[0]) if turned >= 5.0 else None
+        wheel = c.step(ahead(end, p=p), t).wheel
+        wheels.append(wheel)
+        straight += 0.8 * (wheel == 50.0)
+    assert set(wheels) <= {0.0, 50.0} and wheels[0] == wheels[-1] == 0.0
+    return straight
+
+
+@pytest.mark.parametrize("on, end_cm, opened_cm", [(True, -8.0, 6.0), (True, -5.0, 2.3), (True, -4.0, 0.0), (True, 1.0, 0.0),
+                                                   (False, -8.0, 0.0)])
+def test_a_left_lock_that_would_end_too_far_in_goes_straight_on_for_a_moment(on, end_cm, opened_cm):
+    # run 20261225_132323, 75.6 s: right after the first left corner the second one's circle was tight, and the path
+    # said from the turn's first degrees on that the car would come out 6-8 cm too far in: it did, over the line
+    assert straight_in_a_left_lock([end_cm], on) == pytest.approx(opened_cm, abs=0.9)
+
+
+@pytest.mark.parametrize("ends_cm, opened_cm", [
+    ((None, -5.9, -2.6, -5.3, -2.5, -2.9, -3.0), 0.0),                              # run 20261225_120503, 45.9 s
+    ((None, None, -3.0, -6.0, -6.0, -6.5, -3.6, -3.6, -3.7), 0.0),                  # 012512, 120.2 s
+    ((-6.4, -6.1, -2.9, -3.1, -3.2), 0.0),                                          # 012512, 141.1 s
+    ((None, -4.9, -5.1, -5.2, -5.0, -5.0, -5.6), 2.4),                              # 121916, 61.6 s
+    ((None, -10.7, -9.8, -5.8, -5.5, -5.7, -6.6), 3.2)])                            # 132323, 75.6 s
+def test_a_few_wrong_readings_of_the_path_do_not_open_a_lock(ends_cm, opened_cm):
+    assert straight_in_a_left_lock(ends_cm) == pytest.approx(opened_cm, abs=0.9)
+
+
+@pytest.mark.parametrize("turned_deg", [0.0, 15.0, 30.0])
+def test_the_end_of_a_lock_is_the_same_all_along_its_circle(turned_deg):
+    # what the path says in the turn can be compared with what it said before: on its circle the car changes nothing
+    r, a = lock_radius_cm(-1, ON), math.radians(turned_deg)
+    path = corner(-1, 14.0)
+    axle = np.array([-r * (1 - math.cos(a)), -ON.camera_to_rear_axle_cm + r * math.sin(a)])
+    back = path.xy - axle
+    turn = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])      # the car's axes after the turn
+    seen = Path.from_points(back @ turn.T + [0.0, -ON.camera_to_rear_axle_cm], path.seen)
+    assert turn_end(seen, -1, turned_deg, ON) == pytest.approx(lock_end(path, -1, 0.0, ON), abs=0.4)

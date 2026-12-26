@@ -240,6 +240,16 @@ def _left_turn_with_a_tip_then_right_line(p, blind_s, tip_side=1):
     return c
 
 
+@pytest.mark.parametrize("least_cm, seen_cm, uturn", [(0.0, 1.0, True), (2.0, 1.0, False), (2.0, 4.3, True)])
+def test_a_right_tip_ahead_may_have_to_be_in_view_far_enough_too(least_cm, seen_cm, uturn):
+    # run 20261225_130138, 82.3 s: a tip that flickered as the lock began, seen for 1 cm, made a corner of the first
+    # white board a U-turn, and the car turned 190 deg. The islands of the drives that fast: 4.3 cm and more
+    p = dataclasses.replace(U, uturn_tip_seen_cm=least_cm)
+    c = Controller(p)
+    run(c, [dataclasses.replace(ulane(1, corner_cm=p.corner_turn_cm - 1.0, corner_side=1, p=p), uturn_seen_cm=seen_cm)])
+    assert c.corner_side == 1 and c.in_uturn == uturn
+
+
 def test_a_tip_seen_during_the_turn_before_makes_the_next_lock_a_u_turn():
     # simulated mat, 2026-12-24: the left turn ended 12 deg past straight ahead and the tip of the U-turn
     # after it was out of the view. In 6 of 16 passes the full lock came 0.13 s later and was taken for a

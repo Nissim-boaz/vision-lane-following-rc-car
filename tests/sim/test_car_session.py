@@ -1,6 +1,7 @@
 import csv
 import time
 
+import cv2
 import numpy as np
 import pytest
 
@@ -9,6 +10,7 @@ from core.controls import Command
 from driver.driver import Driver
 from driver.params import Params
 from driver.recording import BackgroundRecorder
+from driver.road_view import RoadView
 from sim.car_session import CarSession
 from sim.laps import LapState
 from sim.session import Action, Held
@@ -128,6 +130,25 @@ def test_recording_has_one_row_per_new_frame_with_the_sent_command(tmp_path):
     assert len(rows) == 4 and all(float(r["speed"]) == 0 for r in rows)
 
 
+def test_a_recorded_drive_plays_as_fast_as_the_car_drove(tmp_path):
+    """The videos said 20 pictures a second while up to 25 came: a lap of 16.6 s took 20 s on the screen."""
+    s, cam, link, now = setup(record=True, tmp=tmp_path)
+    times = [0.0, 0.033, 0.1, 0.133, 0.5]
+    for i, t in enumerate(times):
+        now[0] = t
+        feed(cam, now, i)
+        s.tick(Held())
+    s.close()
+    videos = list(tmp_path.glob("car_*.mp4"))
+    assert len(videos) == 2
+    for path in videos:
+        cap, played = cv2.VideoCapture(str(path)), []
+        while cap.read()[0]:
+            played.append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000)
+        cap.release()
+        assert played == pytest.approx(times, abs=0.001)
+
+
 def test_close_stops_the_car_even_if_the_recording_fails_to_close():
     import pytest
 
@@ -186,14 +207,13 @@ def test_recording_keeps_the_steering_dot_on_its_spot_when_the_stream_changes_si
 
     monkeypatch.setattr(cs, "Recorder", Spy)
     s, cam, link, now = setup(record=True, tmp=tmp_path)
-    real = s.driver.step
 
-    def step(image, t):                       # the dot in the middle of whatever frame comes
-        h, w = image.shape[:2]
-        r = real(image, t)
-        return replace(r, center_image=np.array([[w / 2, h / 2]]), target_image=(w / 2, h / 2))
+    def drawn(result):                        # everything in the middle of whatever frame comes
+        h, w = s.last.frame.shape[:2]
+        dot, line = (w / 2, h / 2), np.array([[w / 2, h / 2]])
+        return replace(result, center_image=line, road=RoadView(line, line, line), target_image=dot, far_image=dot, uturn_image=dot)
 
-    s.driver.step = step
+    s.driver.drawn = drawn
     for i, size in enumerate(((360, 640), (720, 1280))):       # the stream grows after the first frame
         now[0] = i * 0.05
         feed(cam, now, i, np.zeros((*size, 3), np.uint8))
@@ -201,7 +221,9 @@ def test_recording_keeps_the_steering_dot_on_its_spot_when_the_stream_changes_si
     s.close()
     (shape, last) = written[-1]
     assert shape == (360, 640)
-    assert np.allclose(last.center_image, [[320, 180]]) and np.allclose(last.target_image, (320, 180))
+    for what in (last.center_image, last.road.left, last.road.right, last.road.center, last.target_image, last.far_image,
+                 last.uturn_image):
+        assert np.allclose(what, (320, 180))
 
 
 # --- reverse: only when the link allows it ------------------------------------------
@@ -262,11 +284,10 @@ def test_the_car_session_builds_the_car_calibration_with_the_lens():
 
 
 def test_without_a_lens_the_session_drives_as_today():
-    from core import car_specs
-    from driver.camera import Mount, car_calibration
+    from driver.camera import CAR_MOUNT, car_calibration
     s, cam, link, now = setup()
     ref = Driver(Params(), "car")
-    ref.set_calibration(car_calibration(Mount(horizon_row=car_specs.CAMERA_HORIZON_ROW, roll_deg=car_specs.CAMERA_ROLL_DEG)))
+    ref.set_calibration(car_calibration(CAR_MOUNT))
     np.testing.assert_allclose(s.driver.birdseye._map_x, ref.birdseye._map_x)
 
 
@@ -301,7 +322,14 @@ def test_a_notice_shows_for_a_few_seconds():
     assert s.notice is None
 
 
-# --- C: the mount from a straight road --------------------------------------------------------
+# --- C: the camera's angle from a straight road ------------------------------------------------
+
+def measuring(**kw):
+    """A session in which C sets the camera's angle (--measure-camera)."""
+    now = [0.0]
+    cam, link = FakeCamera(), FakeLink()
+    return CarSession(cam, link, clock=lambda: now[0], measure_camera=True, **kw), cam, link, now
+
 
 def _calibrate(s, cam, now, image, seconds=1.5, dt=0.05):
     feed(cam, now, 99, image)                          # the video is on before the key
@@ -313,12 +341,26 @@ def _calibrate(s, cam, now, image, seconds=1.5, dt=0.05):
         s.tick(Held())
 
 
-def test_c_calibrates_and_rebuilds_the_drivers_view():
+@pytest.mark.parametrize("yaw, says", [(1.5, "Camera checked"), (5.0, "Camera not as usual: it looks 6 deg to the right"),
+                                       (9.0, "Camera not as usual: it looks 10 deg to the right"),
+                                       (-9.0, "Camera not as usual: it looks 8 deg to the left")])
+def test_c_checks_the_camera_and_keeps_its_angle(yaw, says):
+    """One look at a road says less about the camera than what is known: in 21 drives of 2026-12-24/25 C was 2 rows and
+    1.7 deg off a camera that never moved."""
+    from driver.camera import CAR_MOUNT, Mount
+    from tests.test_mount import road_frame
+    s, cam, link, now = setup()
+    before = s.driver.birdseye
+    _calibrate(s, cam, now, road_frame(Mount(horizon_row=195.0, yaw_deg=yaw)))
+    assert s.notice.startswith(says)
+    assert s.mount == CAR_MOUNT and s.driver.birdseye is before
+    assert all(c == Command.stop() for c in link.sent)
+
+
+def test_a_camera_mounted_anew_is_measured_with_c():
     from driver.camera import Mount
     from tests.test_mount import road_frame
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     before = s.driver.birdseye
     _calibrate(s, cam, now, road_frame(Mount(horizon_row=196.0)))
     assert s.notice.startswith("Calibrated: pitch ")
@@ -329,15 +371,24 @@ def test_c_calibrates_and_rebuilds_the_drivers_view():
     assert abs(s.mount.horizon_row - 196.0) < 1.0          # a restart keeps the mount
 
 
+@pytest.mark.parametrize("new, says", [(False, "Not checked: horizon"), (True, "Calibrated")])
+def test_only_a_camera_mounted_anew_may_look_far_from_the_usual_horizon(new, says):
+    from driver.camera import Mount
+    from tests.test_mount import road_frame
+    s, cam, link, now = measuring() if new else setup()
+    _calibrate(s, cam, now, road_frame(Mount(horizon_row=200.0)))
+    assert s.notice.startswith(says)
+    assert new or "the camera is tilted" in s.notice           # the road may be to blame, or the camera
+
+
 def test_the_window_knows_the_cameras_lean():
     """The camera leans sideways in its housing, the same in 59 drives; C keeps it (it cannot measure it)."""
     from core import car_specs
-    from driver.camera import Mount
+    from driver.camera import CAR_MOUNT, Mount
     from tests.test_mount import road_frame
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
-    assert s.mount == Mount(horizon_row=car_specs.CAMERA_HORIZON_ROW, roll_deg=car_specs.CAMERA_ROLL_DEG)
+    s, cam, link, now = measuring()
+    assert s.mount == CAR_MOUNT
+    assert CAR_MOUNT == Mount(car_specs.CAMERA_HORIZON_ROW, car_specs.CAMERA_YAW_DEG, car_specs.CAMERA_ROLL_DEG)
     _calibrate(s, cam, now, road_frame(Mount(horizon_row=196.0, roll_deg=car_specs.CAMERA_ROLL_DEG)))
     assert s.notice.startswith("Calibrated") and s.mount.roll_deg == car_specs.CAMERA_ROLL_DEG
 
@@ -356,12 +407,18 @@ def test_c_while_driving_is_refused_and_does_not_move_the_car():
     assert len(link.sent) == sent                      # nothing sent by the key itself
 
 
-def test_auto_says_when_the_cameras_angle_was_not_measured():
+def test_auto_needs_no_c():
+    s, cam, link, now = setup()
+    s.handle(Action.TOGGLE_MODE)
+    assert s.mode == "auto" and s.notice is None
+
+
+def test_auto_says_when_a_new_cameras_angle_was_not_measured():
     # run 20261223_230502 was driven without C: the camera looked 4.7 rows and 1.6 degrees off
     # what the driver took it to be, and nothing on the window said so
     from driver.camera import Mount
     from tests.test_mount import road_frame
-    s, cam, link, now = setup()
+    s, cam, link, now = measuring()
     s.handle(Action.TOGGLE_MODE)
     assert s.mode == "auto" and s.notice.endswith("press C")
     s.handle(Action.EMERGENCY_STOP)
@@ -397,7 +454,7 @@ def test_a_recording_keeps_its_camera_next_to_it(tmp_path):
     mount, lens = load_camera(path)
     from core import car_specs
     assert mount.horizon_row == car_specs.CAMERA_HORIZON_ROW and lens is not None
-    s2 = CarSession(cam, link, out_dir=str(tmp_path / "b"), record=True, clock=lambda: now[0])
+    s2 = CarSession(cam, link, out_dir=str(tmp_path / "b"), record=True, clock=lambda: now[0], measure_camera=True)
     (tmp_path / "b").mkdir()
     feed(cam, now, 1, road_frame())
     s2.tick(Held())
@@ -430,9 +487,9 @@ def test_c_measures_a_full_second_of_frames_taken_after_the_key():
     pressed = now[0]
     # frames arriving in the camera's delay were taken before the key
     i = _still_road(s, cam, now, pressed + CAMERA_DELAY_S + 0.95)
-    assert s.notice.startswith("Calibrating")
+    assert s.notice.startswith("Checking")
     _still_road(s, cam, now, pressed + CAMERA_DELAY_S + 1.1, start_index=i)
-    assert s.notice.startswith("Calibrated")
+    assert s.notice.startswith("Camera checked")
 
 
 def test_c_without_video_is_refused():
@@ -455,7 +512,7 @@ def test_c_ends_when_the_video_stops():
     for _ in range(20):                                # no new frames for a second
         now[0] += 0.05
         s.tick(Held())
-    assert "video" in s.notice and s.notice.startswith("Not calibrated")
+    assert "video" in s.notice and s.notice.startswith("Not checked")
     assert link.sent[-1] == Command.stop()
 
 
@@ -468,11 +525,14 @@ class _StubDriver:
     def __init__(self, cmd):
         self.cmd, self.told = cmd, []
 
-    def step(self, frame, t):
+    def step(self, frame, t, draw):
         from driver.lane import Confidence, LaneEstimate
         from driver.driver import DriveResult
         lane = LaneEstimate(np.zeros((0, 2)), Confidence.BOTH_EDGES, 0.0, None, 0.0, 12.0)
         return DriveResult(self.cmd, np.zeros((0, 2)), 0.0, Confidence.BOTH_EDGES, np.zeros((4, 4, 3), np.uint8), lane)
+
+    def drawn(self, result):
+        return result
 
     def ran(self, cmd):
         self.told.append(cmd)
@@ -492,6 +552,15 @@ def _tick(s, cam, now, i):
     now[0] = i * 0.05
     feed(cam, now, i)
     s.tick(Held())
+
+
+def test_the_command_goes_out_before_the_road_is_drawn():
+    s, cam, link, now = _auto_with(Command(62, 25))
+    order = []
+    s.driver.drawn = lambda result: order.append(len(link.sent)) or result
+    before = len(link.sent)
+    _tick(s, cam, now, 0)
+    assert order == [before + 1] and link.sent[-1] == Command(62, 25)
 
 
 def test_a_locked_speed_replaces_the_drivers_speed_and_keeps_its_steering():
@@ -695,9 +764,7 @@ def _drive_auto(s, cam, now, seconds, every, camera_fps):
 
 
 def _measured_session():
-    from driver.camera import Mount
     s, cam, link, now = setup()
-    s.mount = Mount(horizon_row=100.0)              # as after C: no notice about the angle
     return s, cam, now
 
 
@@ -760,10 +827,10 @@ class FakeLaps:
         self.closed += 1
 
 
-def with_laps(count_laps=FakeLaps):
+def with_laps(count_laps=FakeLaps, **kw):
     now = [0.0]
     cam, link = FakeCamera(), FakeLink()
-    return CarSession(cam, link, clock=lambda: now[0], count_laps=count_laps), cam, link, now
+    return CarSession(cam, link, clock=lambda: now[0], count_laps=count_laps, **kw), cam, link, now
 
 
 def test_the_lap_counter_gets_every_frame_and_whether_the_car_drives():
@@ -792,7 +859,7 @@ def test_the_lap_counter_gets_the_cameras_new_calibration():
     from driver.camera import Mount, car_calibration
     from tests.test_mount import road_frame
 
-    s, cam, link, now = with_laps()
+    s, cam, link, now = with_laps(measure_camera=True)
     _calibrate(s, cam, now, road_frame(Mount(horizon_row=196.0)))
     assert s.mount.horizon_row == pytest.approx(196.0, abs=1.5)
     assert len(s.lap_watch.calibrations) == 2
