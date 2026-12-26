@@ -14,7 +14,7 @@ pip install -r requirements.txt                      # opencv-python, numpy, pyt
 python -m pytest                                     # full suite, about 5-10 min (slower on battery: timing tests may fail)
 python -m pytest -m "not slow"                       # skip the full closed-loop races
 python -m pytest tests/simple/test_points.py -k pieces   # one file / one test
-python simulate.py                                   # the race window on a simulated track
+python simulate.py                                   # the title screen: LIVE (the real car: only the user) or TRACKS
 python simulate.py --track board:2001 --params params/classic_out30.json
 python -m sim.run --track random:7                   # one 120 s headless race
 python drive.py --video <fpv.mp4>                    # the driver on a recorded video -> output/
@@ -22,8 +22,8 @@ python -m tools.replay_stats --video output/car_X_original.mp4 --params params/c
 ```
 
 `replay_stats` replays a car recording through the driver. Give it `--commands` (the recording's
-CSV), or the memory of the path (`along_path`) drifts: it would move by the driver's own commands,
-not by what the car did.
+CSV): from it come the frames' own times, and what the car did. Without it the memory of the path
+(`along_path`) drifts, because it moves by the driver's own commands.
 
 `python simulate.py --car` drives the **real car**: never run it yourself; the user runs it.
 Reading the camera stream alone (e.g. `tools/camera_latency.py`) is safe. Prefer short replays
@@ -43,9 +43,9 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   car's files in `params/` (`classic_out30.json`: three clean laps on 2026-12-23;
   `classic_circle.json`: the same with the turn rules of 2026-12-24, driven that day on all four
   boards; since then `path_wait`, `corner_line_frames`, `corner_stuck_deg_s` and, in `mat_color`, a road
-  without a color, for the second white board, not driven yet).
+  without a color, for the second white board, which was not driven again; the step files have them too).
 - The simulator and the real car drive with the same settings: `simulate.py`, `simulate.py --car` and
-  `sim.run` all start with the file `CAR_PARAMS` names (`driver/params.py`). Keep it so: a change of
+  `sim.run` all start with the file `CAR_PARAMS` names (`driver/params.py`: `classic_circle_step13.json`). Keep it so: a change of
   the driver is for both. The other tools (`benchmark.py`, `tune.py`, `drive.py`, `sim.pushes`,
   `sim.floors`, `replay_stats`) start with the defaults: give them `--params`.
 - `driver/mat.py` learns the mat's own color where the road is surely seen, and leaves only the lines
@@ -59,16 +59,19 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
 - `driver/speed.py` (`speed_hold`, on from `classic_circle_step4.json`): `CarSpeed` is the car's measured speed, by the
   camera's yaw at full lock and else by the floor (`driver/floor_speed.py`: the way between two frames, from the
   bird's-eye view); `SpeedHold` learns what the battery gives and moves the throttle so that the car drives at the
-  speed asked for.
-- `params/classic_circle_step1.json` to `_step13.json` raise the speed step by step
-  (`docs/superpowers/specs/2026-12-25-speed-steps-design.md`). Up to step 9 they were driven on the real car, and must
-  keep giving the same commands; steps 10-13 were only simulated. Step 5 left the road.
+  speed asked for. Where the ground takes much throttle at once (a bulge in the mat), it adds it for that place only, and the battery
+  is not blamed (`speed_hold_climb`, steps 12 to 15).
+- `params/classic_circle_step1.json` to `_step15.json` raise the speed step by step
+  (`docs/superpowers/specs/2026-12-25-speed-steps-design.md`). Steps 1-10 were driven on the real car as they are, and
+  must keep giving the same commands; steps 12 to 14 were driven too, 12 corrected after each drive (13 to 15 have the same corrections); 11 and 15 were only simulated. `corner_other_way_deg` (S-bends, 13 to 15) did not act in the drives so far. Step 5 left the road.
 - `driver/simple/` finds the path along the road (`along_path`), which the driver steers by in turns
-  and for the far point; key C measures the mount with it. `points.py` finds typed line points
+  and for the far point; key C looks at the road with it. `points.py` finds typed line points
   (LEFT, RIGHT or DASH, by shape and by place across the road), `path.py` fits one center path,
   `width.py` measures the road width, `memory.py` carries the path between frames, moved by the
   car's commands, and `perception.py` (`PathFinder`) runs them. It is what stays of a second,
   simpler driver (#48), which did worse on the real mat and was removed.
+- `driver/road_view.py` puts the road that the overlay draws on the lines the camera sees. For the eye only: the real car's
+  window works it out after the command went out (`Driver.drawn`).
 - `driver/recovery.py` is the back-up ladder when the road is lost, and `driver/overlay.py` draws.
 
 **Camera model.** Everything is in a bird's-eye view (BEV) in cm. The coordinates are (lateral,
@@ -81,10 +84,12 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   how far the camera leans sideways) and the measured lens.
 - The lens is `core/lens.py`, with the measurements in `core/camera_lens.json`. Its distortion is
   folded into the BEV maps.
-- Key C in the car window runs `driver/mount.py`: it measures the horizon row and the yaw from the
-  vanishing point of a straight road, and refuses one far from the camera's usual horizon
-  (`car_specs.CAMERA_HORIZON_ROW`): a road that narrows ahead gives a wrong one. The lean it cannot see: that is a constant
-  (`car_specs.CAMERA_ROLL_DEG`), and recordings from before 2026-12-24 replay without it, as driven.
+- The car window drives with one mount for every drive, `camera.CAR_MOUNT` (`car_specs.CAMERA_HORIZON_ROW`,
+  `CAMERA_YAW_DEG`, `CAMERA_ROLL_DEG`), checked over whole drives on the traced boards. Key C looks once at a straight road
+  (`driver/mount.py`, from its vanishing point), which is less exact: it only says whether the camera was turned. With
+  `--measure-camera` (a camera mounted anew) C sets the mount. Recordings from before 2026-12-24 replay without the lean, as driven.
+- In a recording's videos each picture has its own time (`core/mp4.py`). The videos up to 2026-12-25 say 20 pictures a second, which is
+  wrong: `python -m tools.true_times output/car_X.csv` corrects them. The true times are always in the CSV.
 - A recording keeps its camera in `output/car_X_camera.json`, so replays and
   `tools/speed_from_video.py` see the recording as the car did.
 
@@ -107,6 +112,8 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
 - `lamps.py` mirrors ceiling lamps in the marker, which breaks the lines; `params/sim_hallway.json`
   is the hallway's light.
 - `session.py` and `broadcast.py` are the pygame window.
+- `title.py` (state), `title_view.py` (drawing), `title_scene.py` (the night scene, with `car_model.py`) and `lettering.py` are the
+  title screen: LIVE opens the real car's session with `CAR_PARAMS` (`simulate.py`), TRACKS the track screen.
 - `car_session.py` is the same window on the real car. It talks to the car through
   `core/car_link.py` and reads the video through `core/stream.py`: GStreamer (about 105 ms), else
   FFmpeg (about 225 ms). `CAR_READER=ffmpeg` forces FFmpeg. `python -m tools.camera_latency --compare`
