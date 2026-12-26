@@ -599,7 +599,8 @@ def _car_window(monkeypatch, gap_s, n_frames):
     cam = CarCamera(open_capture=lambda url: Capture(), reopen_s=99.0)
     s = CarSession(cam, Link())
     waits, ticks, tick = [], [], s.tick
-    s.driver.step = lambda image, t: waits.append(time.monotonic() - s._start - t) or _still()
+    s.driver.step = lambda image, t, draw: waits.append(time.monotonic() - s._start - t) or _still()
+    s.driver.drawn = lambda result: result
 
     def counted(held):
         ticks.append(time.monotonic())

@@ -32,7 +32,9 @@ from sim.look import (ASPHALT, BASE_SIZE, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGH
                       CURB, FONTS, INK, LANE, MIN_SIZE, MUTED, PANEL, PANEL_2, SUPERSAMPLE, WHITE, Hover,
                       brighten, display_scale, round_rect, stage_rect, window_size)
 from sim.picker_view import PickerInput, PickerLayout, ask_json_file, render_picker  # noqa: E402
-from sim.session import MENU_ITEMS, Action, Held, Session  # noqa: E402
+from sim.session import MENU_ITEMS, Action, Held, Session, with_main_menu  # noqa: E402
+from sim.title import Title  # noqa: E402
+from sim.title_view import TitleView  # noqa: E402
 
 PICKER_FPS = 30
 CHIP_ALPHA = 150          # the top chips are see-through
@@ -48,7 +50,9 @@ GAUGE_ENDS = (10, 15, 20, 30, 50, 70, 100)
 # 25 it went down from 3 bars to 0 before the car was charged, and after that from 4 (+0.6 to +0.9) to 1 (-0.9)
 BATTERY_BARS = (-1.0, -0.4, 0.1, 0.45)
 BATTERY_COLORS = (CURB, CURB, (255, 160, 30), (80, 200, 110), (80, 200, 110))        # with 0 ... 4 bars
-MENU_HEAD, MENU_ROW, MENU_GAP, MENU_KEY_ROW = 70, 44, 10, 24     # the menu's heights (u)
+MENU_HEAD, MENU_ROW, MENU_GAP, MENU_KEY_ROW = 70, 40, 8, 24      # the menu's heights (u)
+MENU_ROWS = len(with_main_menu(MENU_ITEMS))      # the longest menu
+TITLE_FPS = 60
 
 KEYS: Dict[int, Action] = {
     pygame.K_m: Action.TOGGLE_MODE,
@@ -111,7 +115,7 @@ KEY_HELP = (
     ("I", "what the driver sees"),
     ("P", "pause"),
     ("B", "bump the car"),
-    ("C", "calibrate the camera (car)"),
+    ("C", "check the camera's angle (car)"),
     ("., 1 - 9, 0", "lock the speed at 5, 10 - 90, 100 % (car)"),
     ("[ / ]", "straight: one steering byte left / right (car)"),
     ("ESC", "this menu"),
@@ -222,14 +226,14 @@ class Layout:
         self.wheel_gauge = self.speed_gauge.move(g + round(16 * u), 0)
         # as tall as the menu's buttons and its list of keys (a fixed height cut the list off)
         pw = round(560 * u)
-        ph = round((MENU_HEAD + len(MENU_ITEMS) * (MENU_ROW + MENU_GAP) + 20
+        ph = round((MENU_HEAD + MENU_ROWS * (MENU_ROW + MENU_GAP) + 20
                     + len(KEY_HELP) * MENU_KEY_ROW + 16) * u)
         self.menu_panel = pygame.Rect((w - pw) // 2, (h - ph) // 2, pw, ph)
         bh, gap = round(MENU_ROW * u), round(MENU_GAP * u)
         top = self.menu_panel.top + round(MENU_HEAD * u)
         self.menu_items: List[pygame.Rect] = [
             pygame.Rect(self.menu_panel.left + round(40 * u), top + i * (bh + gap), pw - round(80 * u), bh)
-            for i in range(len(MENU_ITEMS))]
+            for i in range(MENU_ROWS)]
         self.font = pygame.font.SysFont(FONTS, round(20 * u), bold=True)
         self.small = pygame.font.SysFont(FONTS, round(16 * u))
         self.big = pygame.font.SysFont(FONTS, round(40 * u), bold=True)
@@ -458,10 +462,12 @@ def _draw_view(screen: pygame.Surface, session, layout: Layout, top: int) -> Opt
     scale = min(layout.map_box.w / w, 250 * u / h)
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     view = cv2.resize(result.bev, size, interpolation=cv2.INTER_LINEAR)     # first: then sharp lines
+    center = result.lane.center_bev
     if result.road_bev is not None:
         draw_road(view, result.road_bev, scale)
-    if len(result.lane.center_bev) >= 2:
-        pts = np.round(result.lane.center_bev * scale).astype(np.int32).reshape(-1, 1, 2)
+        center = result.road_bev.center
+    if len(center) >= 2:
+        pts = np.round(center * scale).astype(np.int32).reshape(-1, 1, 2)
         cv2.polylines(view, [pts], False, YELLOW, max(2, round(2 * u)), cv2.LINE_AA)
     if result.confidence != Confidence.LOST:
         for point, color in ((result.lane.target_cm, (58, 54, 216)), (result.lane.far_point_cm, FAR_DOT)):
@@ -574,7 +580,7 @@ def _draw_menu(screen: pygame.Surface, session: Session, layout: Layout) -> int:
     dim = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
     dim.fill((0, 0, 0, 150))
     screen.blit(dim, (0, 0))
-    missing = len(layout.menu_items) - len(session.menu_items)     # the car's menu has one less
+    missing = len(layout.menu_items) - len(session.menu_items)     # rows this menu does not have
     p = layout.menu_panel.copy()
     p.h -= missing * round((MENU_ROW + MENU_GAP) * u)
     round_rect(screen, PANEL, p, round(16 * u))
@@ -700,28 +706,40 @@ def _resized(event, minimum: Tuple[int, int]) -> Optional[pygame.Surface]:
     return screen
 
 
-def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None) -> None:
-    """Open the window and run the session in real time until Quit (or max_frames).
-    No track screen: this is the window of the real car (--car). A session with wait_frame
-    (the car's) is driven on as soon as a frame arrives: a loop on a clock left each frame
+class Window:
+    """The open window: its picture, the 16:9 stage a race fills and where everything goes on it."""
+
+    def __init__(self, size: Optional[Tuple[int, int]]):
+        self.screen, self.minimum = _open_window(size)
+        self.stage = stage_rect(self.screen.get_size())
+        self.layout = Layout(self.stage.size)
+
+    def events(self) -> list:
+        """The events that wait. After a resize the window has its new size already."""
+        events = pygame.event.get()
+        for event in events:
+            new = _resized(event, self.minimum)
+            if new is not None:
+                self.screen = new
+                if stage_rect(new.get_size()) != self.stage:
+                    self.stage = stage_rect(new.get_size())
+                    self.layout = Layout(self.stage.size)
+        return events
+
+
+def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
+    """Run the session in the window until Quit, Main menu or max_frames, and close it. One with
+    wait_frame (the car's) is driven on as soon as a frame arrives: a loop on a clock left each frame
     waiting for its next tick. While the driver drives, the next frame also goes before the
     drawing (DRAW_MAX_GAP_S)."""
     try:
-        screen, minimum = _open_window(size)
-        stage = stage_rect(screen.get_size())
-        layout = Layout(stage.size)
         clock = pygame.time.Clock()
         frames, drawn = 0, -math.inf
-        while not session.quit and (max_frames is None or frames < max_frames):
-            events = pygame.event.get()
-            for event in events:
-                new = _resized(event, minimum)
-                if new is not None and stage_rect(new.get_size()) != stage:
-                    screen, stage = new, stage_rect(new.get_size())
-                    layout = Layout(stage.size)
+        while not (session.quit or session.want_title) and (max_frames is None or frames < max_frames):
+            events = window.events()
             may_skip = (hasattr(session, "wait_frame") and session.driver_drives
                         and time.monotonic() - drawn < DRAW_MAX_GAP_S)
-            if _race_frame(screen, session, layout, events, stage, clock.get_time() / 1000, may_skip):
+            if _race_frame(window.screen, session, window.layout, events, window.stage, clock.get_time() / 1000, may_skip):
                 pygame.display.flip()
                 drawn = time.monotonic()
             if hasattr(session, "wait_frame"):
@@ -732,46 +750,83 @@ def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_fra
             frames += 1
     finally:
         session.close()
+
+
+def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None) -> None:
+    """Open the window and run the session in real time until Quit (or max_frames).
+    No title and no track screen: this is the window of the real car (--car)."""
+    try:
+        _drive(Window(size), session, max_frames)
+    finally:
+        session.close()                              # also when no window opened (closing twice is safe)
         pygame.quit()
 
 
 def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session: Optional[Session] = None,
             size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None,
-            ask_file: Callable[[], Optional[str]] = ask_json_file) -> Optional[Session]:
-    """The simulator window: the track screen while there is no race (or the race asked
+            ask_file: Callable[[], Optional[str]] = ask_json_file, title: Optional[Title] = None,
+            build_scene: Optional[Callable] = None) -> Optional[Session]:
+    """The program's window. With a title it opens on the title screen, whose TRACKS goes on to the
+    track screen and whose LIVE drives the real car; ESC on the track screen and Main menu in both
+    menus come back to it. Without one: the track screen while there is no race (or the race asked
     for it with T / Tracks), and the race otherwise. Choosing a track closes the old race
     and starts make_session(name). Runs until Quit (or max_frames); returns the last race."""
     try:
-        screen, minimum = _open_window(size)
-        stage = stage_rect(screen.get_size())
-        layout, picker_layout = Layout(stage.size), PickerLayout(screen.get_size())
+        window = Window(size)
+        picker_layout = PickerLayout(window.screen.get_size())
         picker_input = PickerInput(picker, picker_layout, ask_file)
+        view = None
+        if title is not None:
+            view = TitleView(title, window.screen.get_size(), *([build_scene] if build_scene is not None else []))
+        at_title = title is not None and session is None
         pygame.key.start_text_input()
         clock = pygame.time.Clock()
         frames, done = 0, False
         while not done and (max_frames is None or frames < max_frames):
             if session is not None and session.quit:
                 break
-            events = pygame.event.get()
-            for event in events:
-                new = _resized(event, minimum)
-                if new is not None and new.get_size() != picker_layout.size:
-                    screen, stage = new, stage_rect(new.get_size())
-                    layout = Layout(stage.size)
-                    scroll, picker_layout = picker_layout.scroll, PickerLayout(screen.get_size())
-                    picker_layout.scroll = scroll
-                    picker_layout.scroll_by(0, len(picker.cards))
-                    picker_input.layout = picker_layout
+            events = window.events()
+            if window.screen.get_size() != picker_layout.size:
+                scroll, picker_layout = picker_layout.scroll, PickerLayout(window.screen.get_size())
+                picker_layout.scroll = scroll
+                picker_layout.scroll_by(0, len(picker.cards))
+                picker_input.layout = picker_layout
+                if view is not None:
+                    view.resize(window.screen.get_size())
             dt = clock.get_time() / 1000
-            if session is None or session.want_tracks:
+            if at_title:
+                for event in events:
+                    if event.type == pygame.QUIT or view.handle(event) == "quit":
+                        done = True
+                car = None if done else title.poll_car()
+                if car is not None:
+                    car.menu_items = with_main_menu(car.menu_items)
+                    try:
+                        _drive(window, car)
+                    except OSError as exc:
+                        if not car.want_title:
+                            raise
+                        title.message = f"The recording could not be finished: {exc}"    # a full disk; the car was stopped before
+                    finally:
+                        title.live.close()               # its camera; the car was stopped before
+                    done = car.quit
+                    clock.tick()                         # the drive is not time that passed on the title
+                    continue
+                if title.chosen is not None:
+                    title.chosen, at_title = None, False
+                view.render(window.screen, dt)
+                fps = TITLE_FPS
+            elif session is None or session.want_tracks:
                 for event in events:
                     if event.type == pygame.QUIT:
                         done = True
                     elif picker_input.handle(event) == "back":
-                        if session is None:
-                            done = True
-                        else:
+                        if session is not None:
                             session.want_tracks = False
+                        elif title is not None:
+                            at_title = True
+                        else:
+                            done = True
                 if picker.chosen is not None:
                     name, picker.chosen = picker.chosen, None
                     show_view = session is not None and session.show_view
@@ -781,21 +836,28 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                     try:
                         session = make_session(name)
                         session.show_view = show_view      # the inset stays as it was
+                        if title is not None:
+                            session.menu_items = with_main_menu(session.menu_items)
                     except (ValueError, OSError) as exc:  # e.g. a saved file changed on disk
                         picker.message = f"Could not start this track: {exc}"
                 else:
                     mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
                     picker_layout.update_hover(picker, mouse, dt)
-                    render_picker(screen, picker, picker_layout)
+                    render_picker(window.screen, picker, picker_layout)
                 fps = PICKER_FPS
             else:
-                _race_frame(screen, session, layout, events, stage, dt)
+                _race_frame(window.screen, session, window.layout, events, window.stage, dt)
                 fps = session.fps
+                if session.want_title:
+                    session.close()
+                    session, at_title = None, True
             pygame.display.flip()
             clock.tick(fps)
             frames += 1
     finally:
         if session is not None:
             session.close()
+        if title is not None:
+            title.close()
         pygame.quit()
     return session
