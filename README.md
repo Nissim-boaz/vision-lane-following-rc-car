@@ -9,8 +9,8 @@ A computer watches the car's live video, finds the middle of the lane, and steer
 </p>
 
 <p align="center">
-  ▶ <a href="https://drive.google.com/file/d/1rDTf67cNGVDBvmIA9KaOXbvBd09cHFPU/view?usp=sharing"><b>Watch four laps in a row</b></a>
-  (63.8 seconds, no line crossed): the car from above, beside what its camera sees at that moment
+  ▶ <a href="https://drive.google.com/file/d/1rDTf67cNGVDBvmIA9KaOXbvBd09cHFPU/view?usp=sharing"><b>Watch four laps in a row</b></a>:
+  the car from above, beside what its camera sees at that moment
 </p>
 
 [The problem](#the-problem) ·
