@@ -40,15 +40,27 @@ def frame_time(index: int, fps: float) -> float:
 
 
 def _fail(message: str) -> int:
+    """Print the error; returns the exit code 2."""
     print(f"error: {message}", file=sys.stderr)
     return 2
 
 
 def _writer(path: Path, fps: float, size) -> cv2.VideoWriter:
+    """An mp4 writer of this frame rate and (width, height)."""
     return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
 
 
 def run(args: argparse.Namespace) -> int:
+    """Run the driver over the video and write the overlay video, the CSV and (--debug) the bird's-eye video. Returns
+    the exit code (2: bad input).
+
+        load the parameters and, if given, a recorded run's commands
+        read the first frame; take the video's fps, 25 when unknown
+        for each frame:
+            tell the driver the recorded command of the frame before
+            step the driver; record the overlay and the CSV row
+            --debug, --show: write the bird's-eye view, show the picture (ESC stops)
+        print the frame count, the processing speed and the share of each confidence"""
     video = Path(args.video)
     if not video.is_file():
         return _fail(f"video not found: {video}")
@@ -64,6 +76,7 @@ def run(args: argparse.Namespace) -> int:
         except (OSError, ValueError, KeyError) as exc:
             return _fail(f"bad commands file: {exc}")
 
+    # the first frame is read before anything is written: its size is the videos' size
     cap = cv2.VideoCapture(str(video))
     ok, frame = cap.read() if cap.isOpened() else (False, None)
     if not ok:
@@ -109,6 +122,7 @@ def run(args: argparse.Namespace) -> int:
             if args.show:
                 cv2.destroyAllWindows()
 
+    # the summary
     elapsed = max(time.perf_counter() - started, 1e-9)
     shares = " ".join(f"{c.name} {100 * counts[c] / max(index, 1):.0f}%"
                       for c in sorted(Confidence, reverse=True))
@@ -118,6 +132,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv=None) -> int:
+    """Read the command line and run."""
     parser = argparse.ArgumentParser(description="Run the lane-following driver on a video.")
     parser.add_argument("--video", required=True, help="video file to process")
     parser.add_argument("--params", default=None, help="parameters JSON file (default: built-in values)")

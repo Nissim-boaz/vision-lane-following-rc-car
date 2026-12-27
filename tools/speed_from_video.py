@@ -21,8 +21,8 @@ least SETTLE_S): the time from the change until the speed has gone 10, 63 and 90
 way to the new speed. 10 % is about the delay before the car answers; 63 % minus it is the
 time constant of the build-up (sim/params.py: speed_delay_s, speed_tau_up_s, speed_tau_down_s).
 
-To measure: record, and in Auto lock the speed with a digit key (3 = 30 %, ...,
-0 = 100 %) and let the driver lap the track for 10 s or more at each speed.
+To measure: record the driver lapping the track for 10 s or more at each speed, with a
+parameters file that asks for it (its speed_max, speed_table and corner_speed).
 """
 
 from __future__ import annotations
@@ -218,11 +218,13 @@ def read_run(video: str, csv_path: str, params: Params, camera: str = "car",
 def measure(video: str, csv_path: str, params: Params, camera: str = "car",
             settle_s: float = SETTLE_S, calibration: Optional[Calibration] = None,
             max_wheel_off: Optional[float] = STRAIGHT_WHEEL_OFF) -> Dict[int, float]:
+    """cm/s per speed command of one recording (read_run, then speed_per_command)."""
     times, commands, wheels, shifts = read_run(video, csv_path, params, camera, calibration)
     return speed_per_command(times, commands, shifts, settle_s, wheels, max_wheel_off)
 
 
 def main(argv=None) -> int:
+    """The command line: print the speed per command and how the car answered each change of command."""
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     ap.add_argument("--video", required=True)
     ap.add_argument("--csv", required=True)

@@ -8,12 +8,12 @@ The race broadcast window: watch the driver race on simulated tracks, or drive.
     python simulate.py --track random:7 --record        # also save videos + CSV in output/
     python simulate.py --car                            # the real car (on the car's WiFi)
 
-Keys: SPACE stop now, M auto/manual, W/S faster/slower (reverse below 0, not on the
-car), A/D steer, R restart, T track screen, V record, P pause, ESC menu.
-On the car, C checks that the camera still looks as usual: put the car centred and straight
-on a straight section, standing still, and press C (one second). With --measure-camera, for a
-camera mounted anew, C measures its angle, and the car drives with that. The lens is read
-from core/camera_lens.json (python -m tools.lens_calibration measures it).
+Keys: SPACE stop now, M auto/manual, W/S faster/slower (reverse below 0), A/D steer, R restart,
+T track screen, V record, P pause, ESC menu.
+With --measure-camera, for a camera that was mounted anew, C measures its angle, and the car
+drives with that: put the car centred and straight on a long straight section, standing still,
+and press C (one second). The lens is read from core/camera_lens.json (python -m
+tools.lens_calibration measures it).
 """
 
 from __future__ import annotations
@@ -35,10 +35,20 @@ RACE_S = 360.0      # a race in the window, unless --sim-params says otherwise: 
 
 
 def main(argv=None) -> int:
+    """Read the command line and open the window it asks for. Returns the exit code (2: a bad argument or file,
+    or no video from the car). Files are read before the window opens, so a bad one ends the program at once.
+
+        refuse arguments that do not go together
+        load the driver's parameters; in the simulator, also check the track and the simulator's settings
+        no --car:
+            --track given: the race window, straight on that track
+            else: the title screen, whose LIVE opens the real car with CAR_PARAMS, not with --params
+        --car: wait for the car's first picture, then drive it in the window
+    """
     ap = argparse.ArgumentParser(description="Race broadcast window (simulator or the real car).")
     ap.add_argument("--car", action="store_true", help="drive the real car (camera and commands over its WiFi)")
     ap.add_argument("--measure-camera", action="store_true",
-                    help="with --car: the camera was mounted anew; key C measures its angle (else it only checks it)")
+                    help="with --car: the camera was mounted anew; key C measures its angle")
     ap.add_argument("--track", default=None,
                     help=f"{TRACK_NAMES}, a saved track's title or a .json file (default: the title screen)")
     ap.add_argument("--params", default=str(CAR_PARAMS),
@@ -71,6 +81,8 @@ def main(argv=None) -> int:
     from sim.laps import LapWatch
 
     def car_session(camera, params, lens, note, measure_camera=False):
+        """The window's session on the real car: starts the link that sends commands, and closes it again if
+        the session cannot be made. note: a first line to show on the window."""
         link = CarLink().start()
         try:
             session = CarSession(camera, link, params, args.out_dir, args.record, lens=lens, count_laps=LapWatch,
@@ -86,6 +98,7 @@ def main(argv=None) -> int:
         from sim.picker import TrackPicker
 
         def make_session(name: str) -> Session:
+            """A simulator session on the track of this name, with the command line's settings."""
             return Session(name, sim, params, seed, args.out_dir, args.record)
 
         if args.track is not None:

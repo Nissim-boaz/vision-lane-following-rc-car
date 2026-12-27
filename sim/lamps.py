@@ -68,6 +68,7 @@ def _on_a_lamp(lx: np.ndarray, ly: np.ndarray, sim: SimParams) -> np.ndarray:
     across = np.abs(across) - np.float32(sim.lamp_rows_cm / 2)  # from the nearer row's middle
 
     def inside(offset, size):
+        """0..1 by how far inside a lamp of this size the offset from its middle is, soft over SOFT_CM."""
         edge = (np.float32(size / 2) - np.abs(offset)) * np.float32(1 / SOFT_CM) + np.float32(0.5)
         return np.clip(edge, 0, 1, out=edge)
 

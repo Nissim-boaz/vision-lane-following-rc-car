@@ -82,8 +82,9 @@ def draw_center(frame: np.ndarray, result: DriveResult,
 
 def draw_on(out: np.ndarray, result: DriveResult, scale: Union[float, Tuple[float, float]] = 1.0) -> np.ndarray:
     """Draws on the picture itself: the road the driver believes in (when it gives one), the lane
-    center (yellow), the point the driver steers toward (a red dot in a white ring) and the
-    far point that shows a turn ahead (a blue dot). scale is the picture's size over the size of the
+    center (yellow), the point the driver steers toward (a red dot in a white ring), the
+    far point that shows a turn ahead (a blue dot) and an island's tip, which says that a U-turn
+    comes (a magenta ring). scale is the picture's size over the size of the
     frame the driver saw, one number or (x, y) (the window scales the camera up first,
     then draws sharp lines)."""
     h = out.shape[0]

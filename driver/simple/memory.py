@@ -4,8 +4,9 @@ Stage 3: one memory of the path, moved by the car's own motion.
 The path is kept as samples in the car's frame (lateral cm, + right; forward cm from the
 camera's ground point). Each frame they move by the motion worked out from the command in
 force: the speed from the speed table, the turn from the wheel and the measured full-lock
-angles (an arc around the rear axle). A sample weighs less the farther the car has driven
-since it was seen, and is forgotten after memory_cm.
+angles (an arc around the rear axle). Where the turn or the way itself was measured in this
+frame (driver/yaw.py, driver/speed.py), that counts instead. A sample weighs less the farther
+the car has driven since it was seen, and is forgotten after memory_cm.
 """
 
 from __future__ import annotations
@@ -69,6 +70,9 @@ def driven_cm(cmd: Command, dt: float, params: Params, yaw_deg: Optional[float] 
 
 
 class PathMemory:
+    """The path as the last frames saw it: its samples (xy, cm, in the car's frame) and how far the
+    car has driven since each was seen (age_cm)."""
+
     def __init__(self, sp: SimpleParams, params: Params):
         self.sp, self.params = sp, params
         self.clear()
@@ -84,7 +88,8 @@ class PathMemory:
     def advance(self, cmd: Command, dt: float, yaw_deg: Optional[float] = None,
                 way_cm: Optional[float] = None) -> None:
         """Move the samples by the car's motion under cmd for dt seconds (yaw_deg: how far it turned, way_cm:
-        how far it drove, when that was measured)."""
+        how far it drove, when that was measured). Those last seen memory_cm ago, or behind the rear axle
+        now, go."""
         if self.lost or dt <= 0:
             return
         distance = driven_cm(cmd, dt, self.params, yaw_deg) if way_cm is None else way_cm
@@ -149,7 +154,9 @@ class TipMemory:
     def advance(self, cmd: Command, dt: float, yaw_deg: Optional[float] = None,
                 way_cm: Optional[float] = None) -> None:
         """The car drove under cmd for dt seconds (and turned yaw_deg and drove way_cm, when that was
-        measured): the remembered apexes move."""
+        measured): the remembered apexes move. A new tip goes when it was not seen again soon enough
+        (TIP_SIGHT_FRAMES), the one that counts once the car is beside it (TIP_PASSED_CM) or has not
+        seen it for too long (TIP_KEEP_CM)."""
         distance = (driven_cm(cmd, dt, self.params, yaw_deg) if way_cm is None else way_cm) if dt > 0 else 0.0
         self._frame_cm = abs(distance) * min(1.0, TIP_FRAME_MAX_S / dt) if dt > 0 else 0.0
         if self._new is not None:
@@ -164,12 +171,18 @@ class TipMemory:
                 self._tip = None
 
     def see(self, tips) -> None:
-        """This frame's tips (points.Tip): the nearest one is a sighting."""
+        """This frame's tips (points.Tip): the nearest one is a sighting.
+
+            it is the tip that counts: that one lies where it was seen now
+            else it is the new tip: after TIP_SIGHTINGS sightings it is the one that counts
+            else it is another tip: from now on this is the new one
+        """
         if not tips:
             return
         tip = min(tips, key=lambda t: t.apex[1])
         apex = np.asarray(tip.apex, float)
         def same(kept) -> bool:
+            """Whether the sighting is of this remembered tip: on its side, and near its apex."""
             return kept is not None and kept[0] == tip.side and np.hypot(*(kept[1] - apex)) <= TIP_MATCH_CM
         if same(self._tip):
             self._tip[1:] = [apex, 0.0, self._tip[3] + self._frame_cm]

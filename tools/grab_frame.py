@@ -22,6 +22,7 @@ OUT_DIR = Path(__file__).resolve().parents[1] / "output" / "calibration"
 
 
 def main() -> None:
+    """Show the camera's picture; SPACE saves the frame as a PNG (named after the first argument), ESC quits."""
     name = sys.argv[1] if len(sys.argv) > 1 else "frame"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(RTSP_URL)

@@ -22,6 +22,7 @@ from driver.recording import durations, read_times
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """The command line: put each recording's own picture times into its two videos (1: one could not be done)."""
     ap = argparse.ArgumentParser(description="Make the videos of the car's older recordings play as fast as it drove.")
     ap.add_argument("recordings", nargs="+", type=Path, help="the recordings' .csv files")
     failed = False

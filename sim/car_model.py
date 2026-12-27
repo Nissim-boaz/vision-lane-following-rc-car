@@ -175,6 +175,7 @@ def _cap(half: np.ndarray, u: float, way: int, bulge: float) -> _Faces:
 
 
 def _body() -> _Faces:
+    """The painted body: the loft through the cross-sections and its closed ends."""
     u = _stations()
     # two spans between control points, one where the section is nearly straight (under the windows, the crown)
     half = np.delete(_spline(_ring(u), 2), [11, 13, 19], axis=1)       # (stations, m, 2)
@@ -199,6 +200,7 @@ def _body() -> _Faces:
 # --- pieces laid on the body -------------------------------------------------------------------
 
 def _section(u: float) -> np.ndarray:
+    """One finely cut cross-section (right half) at the forward place u."""
     return _spline(_ring(np.array([u], float)), 4)[0]
 
 
@@ -273,9 +275,11 @@ def _side_pieces(side: int) -> List[_Faces]:
     out = (0.0, float(side), 0.25)
 
     def flank(u, z):
+        """A point on this flank."""
         return _on_side(u, z, side)
 
     def roofline(u):
+        """The highest a window may reach at u."""
         return min(2.24, float(_top(u)) - 0.2)
 
     parts = []
@@ -284,6 +288,7 @@ def _side_pieces(side: int) -> List[_Faces]:
         us = np.linspace(u0, u1, 8)
 
         def high(u, u0=u0, lean=lean):
+            """A window's upper edge, sloped at its rear end by the lean."""
             top = roofline(u)
             if lean and u < u0 + lean:
                 top = min(top, 1.62 + (top - 1.62) * (0.25 + 0.75 * (u - u0) / lean))
@@ -317,6 +322,7 @@ def _side_pieces(side: int) -> List[_Faces]:
 def _screen_pieces() -> List[_Faces]:
     """The windscreen and the rear window."""
     def width(u):
+        """Half the glass's width at u."""
         return float(_spline(_ring(np.array([u])), 1)[0, 7, 0]) - 0.13
 
     parts = []
@@ -329,12 +335,15 @@ def _screen_pieces() -> List[_Faces]:
 def _end_pieces() -> List[_Faces]:
     """The grille and intakes, the head and tail lamps, the plate and the badge."""
     def nose(r, z):
+        """A point on the nose."""
         return _on_end(r, z, True)
 
     def nose_over(r, z):
+        """A point a little farther out than the nose, for what lies on the dark pieces."""
         return _on_end(r, z, True, 0.075)
 
     def tail(r, z):
+        """A point on the tail."""
         return _on_end(r, z, False)
 
     ahead, back = (1, 0, 0.08), (-1, 0, 0.08)      # nearly level: from straight above they are not seen
@@ -349,9 +358,11 @@ def _end_pieces() -> List[_Faces]:
         rs = np.linspace(0.60, 1.30, 10) * s
 
         def mid(r):
+            """The height of the headlamp's middle line at r."""
             return 1.07 + 0.14 * (abs(r) - 0.6) / 0.7
 
         def open_(r):
+            """Half the headlamp's height at r."""
             return 0.035 + 0.135 * max(0.0, math.sin(math.pi * (abs(r) - 0.6) / 0.7)) ** 0.6
 
         parts.append(_strip(nose, rs, lambda r: mid(r) - open_(r) - 0.025, lambda r: mid(r) + open_(r) + 0.025, 1,
@@ -425,9 +436,11 @@ def _lid(x: float, y: float, lift: float) -> Tuple[float, float, float]:
 def _letters() -> List[_Faces]:
     """"FPV CAR" over "HD720" and the six slots of the lid (places read off the top photo)."""
     def quads(polys, mat, lift):
+        """Four-cornered pieces given on the lid, as faces `lift` cm above it."""
         return _faces(np.array([[_lid(x, y, lift) for x, y in p] for p in polys]), mat, (0, 0, 1))
 
     def strokes(lines, width, mat, lift):
+        """Lines on the lid as bands of this width."""
         polys = []
         for pts in lines:
             for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
@@ -473,6 +486,7 @@ def _box_seams() -> List[_Faces]:
 
 
 def _circle(radius: float, n: int) -> np.ndarray:
+    """n points around a circle about (0, 0)."""
     a = np.linspace(0, 2 * math.pi, n, endpoint=False)
     return np.stack([np.cos(a), np.sin(a)], axis=1) * radius
 
@@ -487,6 +501,7 @@ def _tube(f0: float, f1: float, radius: float, mat: str, n: int = 24) -> _Faces:
 
 
 def _disc(f: float, radius: float, mat: str, right: float = 0.0, up: float = 0.0, n: int = 24) -> _Faces:
+    """A flat disc facing forward at f, at the lens's height, moved by right and up (cm)."""
     c = _circle(radius, n)
     ring = np.stack([np.full(n, f), c[:, 0] + right, c[:, 1] + LENS_Z + up], axis=1)
     return _faces(ring[None], mat, (1, 0, 0))
@@ -535,6 +550,7 @@ def _wheel(side: int) -> Tuple[_Faces, int]:
     face's layers (tyre, silver rim, the gaps between ten spokes, the hub). Also how many of the
     faces look the same however the wheel has rolled."""
     def ring(radius, lateral, n=20, turn=0.0):
+        """A circle around the wheel's axle, `lateral` cm out from its middle."""
         a = np.linspace(0, 2 * math.pi, n, endpoint=False) + turn
         return np.stack([np.cos(a) * radius, np.full(n, side * lateral), np.sin(a) * radius], axis=1)
 
@@ -603,6 +619,7 @@ def _single(mesh):
 
 @lru_cache(maxsize=1)
 def _mesh() -> _Mesh:
+    """All the car's parts, made once."""
     decals = _join(_side_pieces(-1) + _side_pieces(1) + _screen_pieces() + _end_pieces())
     mesh = _Mesh(body=_body(), decals=decals, box=_join([_camera_box()] + _box_seams() + _letters()), lens=_lens(),
                  mirrors={s: _mirror(s) for s in (-1, 1)}, chassis=_chassis(),
@@ -623,6 +640,7 @@ class _View(NamedTuple):
 
 def _view(matrix: np.ndarray, eye: np.ndarray, x: float, y: float, heading: float, light: float,
           glow: float) -> _View:
+    """The camera, the eye and the floodlight's direction, taken into the coordinates of the car at (x, y, heading)."""
     c, s = math.cos(heading), math.sin(heading)
     to_world = np.array([[c, -s, 0, x], [s, c, 0, y], [0, 0, 1, 0], [0, 0, 0, 1]], float)
     turn = to_world[:3, :3]
@@ -638,6 +656,7 @@ def _view(matrix: np.ndarray, eye: np.ndarray, x: float, y: float, heading: floa
 
 
 def _project(view: _View, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Car points to picture points and their depth w; a point nearer than NEAR_CM comes out as NaN."""
     p = points @ view.project[:, :3].T + view.project[:, 3]
     w = p[..., 2]
     return p[..., :2] / np.where(w > NEAR_CM, w, np.nan)[..., None], w
@@ -787,6 +806,7 @@ def _floor(image: np.ndarray, view: _View) -> Optional[Tuple[int, int, int, int]
     scale = np.array([size[0] / (x1 - x0), size[1] / (y1 - y0)])
 
     def soft(points, blur):
+        """A blurred mask of the outline, at the small size."""
         mask = np.zeros(size[::-1], np.uint8)
         cv2.fillConvexPoly(mask, np.round((points - (x0, y0)) * scale * 16).astype(np.int32), 255, cv2.LINE_AA, 4)
         k = max(3, int(blur * scale[0]) | 1)
@@ -797,6 +817,7 @@ def _floor(image: np.ndarray, view: _View) -> Optional[Tuple[int, int, int, int]
         return mask
 
     def full(small):
+        """A small mask at the box's size."""
         return cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
 
     if view.glow > 0:
@@ -839,6 +860,7 @@ def _halos(image: np.ndarray, view: _View) -> List[Tuple[int, int, int, int]]:
 
 
 def _clip_box(lo: np.ndarray, hi: np.ndarray, shape) -> Optional[Tuple[int, int, int, int]]:
+    """The pixel box (x0, y0, x1, y1, ends excluded) from lo to hi inside the picture, None when empty."""
     x0, y0 = max(0, int(math.floor(lo[0]))), max(0, int(math.floor(lo[1])))
     x1, y1 = min(shape[1], int(math.ceil(hi[0])) + 1), min(shape[0], int(math.ceil(hi[1])) + 1)
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
@@ -854,6 +876,7 @@ def _fill(image: np.ndarray, items: list, box: Tuple[int, int, int, int]) -> Non
     offset = np.array([0.5 - x0, 0.5 - y0])
 
     def fixed(points):
+        """Picture points as patch pixels in OpenCV's fixed point (1/16)."""
         return np.round(((points + offset) * ss - 0.5) * 16).astype(np.int32)
 
     fill = cv2.fillConvexPoly

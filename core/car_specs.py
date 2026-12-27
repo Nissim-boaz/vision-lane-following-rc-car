@@ -72,8 +72,8 @@ VIDEO_FPS = 20.0                # live stream, 1280x720 (manual)
 CAMERA_DELAY_S = 0.105
 
 # Speed command % -> cm/s at full throttle 0xFF (core/controls.py: SPEED_MAX_BYTE), measured
-# 2026-12-18/20 on a floor of 45 cm tiles, at a speed locked from a standing start (Manual: the
-# digit keys, then W), straight runs with the wheel at 50:
+# 2026-12-18/20 on a floor of 45 cm tiles, at one speed held from a standing start (steered by
+# hand), straight runs with the wheel at 50:
 # - tools/tile_odometry.py on the car's own video: the time between grout lines passing a mark
 #   ahead, 45 cm a passing (output/car_20261218_* and car_20261220_*);
 # - a phone video from the side, held still (from 40 %): the car followed frame by frame and

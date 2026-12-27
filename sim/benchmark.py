@@ -40,6 +40,7 @@ def benchmark_scenarios(groups: Union[str, Sequence[str]] = "real") -> Dict[str,
 
 
 def _all_scenarios() -> Dict[str, List[Scenario]]:
+    """Every group of the benchmark with its races."""
     return {
         "random": [Scenario(f"random:{FIRST_BENCHMARK_TRACK + i}", 0, {}) for i in range(20)],
         "dark_mat": [Scenario("dark_mat", s, {}) for s in range(10)],
@@ -51,6 +52,7 @@ def _all_scenarios() -> Dict[str, List[Scenario]]:
 
 
 def _race(task) -> Summary:
+    """One race for a process pool; a race that raises an error counts as stuck with no progress."""
     params, scenario, seconds, mode = task
     try:
         return run_scenario(params, scenario, seconds, mode)
@@ -113,6 +115,7 @@ _INTRO = {
 
 
 def _fmt(values, fmt="{:.2f}") -> str:
+    """The mean of the values that are not None, formatted; - when there is none."""
     values = [v for v in values if v is not None]
     return fmt.format(float(np.mean(values))) if values else "-"
 

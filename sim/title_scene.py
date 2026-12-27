@@ -7,7 +7,7 @@ the other: close to the car (LIVE), and high over the board (TRACKS).
 
 Nothing here drives or decides: the car follows the middle of the road. The floor is the
 simulator's own picture of the mat (sim/draw.py) with the night's light laid on it once, so that a
-frame only has to be seen from another place: a floor seen by a camera is one warp (0.7 ms at
+frame only has to be seen from another place: a floor seen by a camera is a quick warp (0.7 ms at
 1280x720 on the development laptop), and the car is a small model (sim/car_model.py).
 """
 
@@ -51,6 +51,7 @@ class Shot:
     at: Tuple[float, float]         # shares of the window's width and height
 
     def mixed(self, other: "Shot", part: float) -> "Shot":
+        """The shot between this one (part = 0) and the other (part = 1)."""
         mix = lambda a, b: a + (b - a) * part
         return Shot(mix(self.place, other.place), mix(self.target, other.target),
                     (mix(self.at[0], other.at[0]), mix(self.at[1], other.at[1])))
@@ -81,6 +82,8 @@ class Way:
     """The car's lap: along the middle of the road, slower in the turns."""
 
     def __init__(self, track, step_cm: float = 0.5):
+        """Work out the whole lap once, every step_cm: the smoothed middle of the road, the car's and the
+        camera's headings, the bend, and the time at each place by a speed that drops in the turns."""
         n = max(8, round(track.length / step_cm))
         s = np.arange(n) * (track.length / n)
         pts = np.array([track.pose_at(q)[:2] for q in s])
@@ -118,16 +121,19 @@ class Way:
 
 
 def _ring_smooth(a: np.ndarray, sigma: float) -> np.ndarray:
+    """Gaussian smoothing (sigma in samples) of values around a closed loop."""
     n = int(4 * sigma) + 1
     k = np.exp(-0.5 * (np.arange(-n, n + 1) / sigma) ** 2)
     return np.convolve(np.r_[a[-n:], a, a[:n]], k / k.sum(), "valid")
 
 
 class TitleScene:
-    """picture(size, t, over) draws the scene of a moment. progress(part) is called while it is built
+    """picture(size, t, driven_s, over) draws the scene of a moment. progress(part) is called while it is built
     (0 to 1), which takes about a second: the title screen does that in the background."""
 
     def __init__(self, progress: Callable[[float], None] = lambda part: None):
+        """Make everything that does not change from frame to frame: the car's lap, the floor at night, the
+        stadium and the car's light on the floor."""
         track = load_track(TRACK)
         self.board = np.array([track.sheet_cm[0] / 2, track.sheet_cm[1] / 2, 0.0])
         self.way = Way(track)

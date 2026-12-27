@@ -28,13 +28,16 @@ KEY_DEG = 8.0       # ...and the turn under this (the road leaves the view)
 MIN_CORR = 0.4      # frames of one floor correlate 0.8 (median); a blurred or shaken one falls below this
 PRIOR = 0.03        # correlation lost at 1 cm from the expected way, growing with its square: at a dash
                     # period (4-6 cm) 0.5-1, at a wrong expectation's 0.5 cm under 0.01
-TOP_CM_S = 28.0     # sought at least up to this speed whatever is expected (22-25 cm/s is the fastest driven), plus
-                    # 1 cm: a frame that came 2 ms after the last still carries a whole frame's way
+TOP_CM_S = 28.0     # sought at least up to this speed whatever is expected (a car known to be faster is sought
+                    # farther ahead), plus 1 cm: a frame that came 2 ms after the last still carries a whole frame's way
 MAX_GAP_S = 0.25    # after a longer gap the floor in view is another
 
 
 class FloorSpeed:
+    """How far the floor came nearer from one frame to the next: each frame's strips against those of the key frame."""
+
     def __init__(self, params, px_per_cm: float, near_cm: float):
+        """px_per_cm is the scale of the bird's-eye view, near_cm how far ahead of the lens its bottom row lies."""
         self.ppc = px_per_cm
         self.rows = int(round((FAR_CM - near_cm) * px_per_cm))
         self.axle_px = (near_cm + params.camera_to_rear_axle_cm) * px_per_cm     # below the bottom row
@@ -45,6 +48,7 @@ class FloorSpeed:
         self.reset()
 
     def reset(self) -> None:
+        """Forget the key frame: the next frame is the new one, and gives no answer."""
         self.key, self.way, self.yaw, self.last_yaw = None, 0.0, 0.0, 0.0
 
     def _set_mask(self, valid) -> None:
@@ -71,7 +75,15 @@ class FloorSpeed:
         return cv2.warpAffine(img, back, img.shape[::-1], flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
     def _shift(self, now, lo_cm: float, hi_cm: float, guess_cm: float):
-        """(the way since the key in cm, its correlation), sought in lo..hi; None when it is not inside."""
+        """(the way since the key in cm, its correlation), sought in lo..hi; None when it is not inside.
+
+            turn the key frame and this one to the heading half way between them
+            for each shift from lo to hi, a pixel apart: how well the key, moved down by it, fits this frame
+                (only where both show floor)
+            take the best, where a shift far from the expected way (guess) counts a little less
+            it is the first or the last one: None, the true one may lie outside
+            else its place between the pixels: the top of a parabola through it and the shifts beside it
+        """
         a, b = self._turned(self.key, self.yaw / 2), self._turned(now, -self.yaw / 2)
         ma, mb = (np.float32(self._turned(self.mask, h) > 0.99) for h in (self.yaw / 2, -self.yaw / 2))
         a, b = a * ma, b * mb
@@ -90,10 +102,20 @@ class FloorSpeed:
         return (shifts[i] + sub) / self.ppc, top
 
     def _set_key(self, now) -> None:
+        """This frame is the new key: the way (cm) and the turn (degrees) count from here."""
         self.key, self.way, self.yaw = now, 0.0, 0.0
 
     def update(self, bev, valid, dt, yaw_deg, wheel, expected_cm):
-        """The way (cm, + = forward) since the last call; None when the picture does not say."""
+        """The way (cm, + = forward) since the last call, dt seconds ago; None when the picture does not say. The car
+        turned by yaw_deg since then (+ = right, None: not measured), and by its speed it drove expected_cm.
+
+            no key yet, or a gap in the video: this frame is the new key, no answer
+            the turn since the key: yaw_deg more, or as much as the last frame where it was not measured
+            seek the way since the key (_shift): from a little less than at the last call to as far as the car can be
+            not found, or the two frames are hardly alike: this frame is the new key, no answer
+            the answer: the way since the key, less what it was at the last call
+            the next way would be too long for this key, or it turned too far: this frame is the new key
+        """
         if self.mask is None:
             self._set_mask(valid)
         now = self._strips(bev)

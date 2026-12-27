@@ -27,6 +27,7 @@ DEFAULT_GROUPS = ("narrow", "real_mat", "board")
 
 
 def _on_floor(track: str, floor: str) -> str:
+    """The track's name with @floor, in place of a floor it may name already."""
     base, sep, old = track.rpartition("@")
     return f"{base if sep and old in FLOORS else track}@{floor}"
 
@@ -47,6 +48,7 @@ def run_sweep(params: Params, groups: Dict[str, List[Scenario]], floors: List[st
 
 
 def _best_lap(summaries: List[Summary]) -> str:
+    """The mean of the races' best laps (s) as text; - when no race finished a lap."""
     laps = [x.best_lap for x in summaries if x.best_lap is not None]
     return f"{np.mean(laps):.1f}" if laps else "-"
 
@@ -67,6 +69,7 @@ def table(results: Dict[str, Dict[str, List[Summary]]]) -> str:
 
 
 def main(argv=None) -> int:
+    """The command line: race the chosen groups on the chosen floors and print the table (2: bad arguments)."""
     groups_all = benchmark_scenarios("all")
     ap = argparse.ArgumentParser(description="The same tracks on every floor.")
     ap.add_argument("--params", help="driver parameters (JSON); default: the built-in ones")

@@ -34,7 +34,7 @@ UNPLACED_S = 6.0        # a car that found no board so long after it began is co
 class LapState(NamedTuple):
     laps: int = 0                   # whole laps of this drive
     last_s: Optional[float] = None  # the last one's time
-    best_s: Optional[float] = None  # the best one's since the window opened, on this board
+    best_s: Optional[float] = None  # the best one's of this drive, on this board
     board: Optional[str] = None     # the board it is on (None: none found, counted by the turning)
 
 
@@ -46,6 +46,7 @@ class LapCounter:
         self.reset()
 
     def reset(self) -> None:
+        """Forget the car's place, its laps and the best times."""
         self.placer.reset()
         self.state = LapState()
         self._drives = False
@@ -61,7 +62,16 @@ class LapCounter:
 
     def feed(self, t: float, bev: np.ndarray, turned: Optional[float], gone: Optional[float], driving: bool) -> LapState:
         """The next frame, taken at t: how far the car turned (rad to the right) and drove (cm) since the last one,
-        None when not measured, and whether it was told to drive."""
+        None when not measured, and whether it was told to drive.
+
+            the placer moves its guesses of the car's place (and searches when it has none that fits)
+            told to drive for the first time, or again after standing STOPPED_S: the laps begin anew
+            never told to drive yet: nothing to count
+            add the turn
+            the place is sure: the laps by the best guess's way along its board
+            no sure place so far, UNPLACED_S after the beginning: the laps by the turning
+            else: the state stays as it was
+        """
         best = self.placer.feed(t, bev, turned, gone, driving)
         if driving and self._stopped is not None and t - self._stopped >= STOPPED_S:
             self._begin(t)
@@ -80,6 +90,7 @@ class LapCounter:
         return self.state
 
     def _begin(self, t: float) -> None:
+        """Start the laps at time t from where the car is, by its turning and by every guess of its place."""
         self._turned, self._turns = 0.0, LapTimes(0.0, t, 360.0, TURN_EARLY_DEG)
         for g in self.placer.guesses:
             g.laps = LapTimes(g.way, t, g.board.length)
@@ -88,6 +99,7 @@ class LapCounter:
         self.state = self.state._replace(laps=0, last_s=None)
 
     def _show(self, took: List[float], board: Optional[str]) -> None:
+        """Make the state from these lap times (s), and keep the board's best one."""
         if took:
             self._bests[board] = min(took + [self._bests.get(board, math.inf)])
         self.state = LapState(len(took), took[-1] if took else None, self._bests.get(board), board)
@@ -140,6 +152,7 @@ class LapWatch:
     """The window's side of the counting process. No call here waits, and none raises."""
 
     def __init__(self, params: Params, calibration: Calibration, boards: Sequence[str] = CAR_BOARDS, scale: float = SCALE):
+        """Start the counting process, with shared memory for the pictures it is given."""
         self.state = LapState()
         self.error: Optional[str] = None
         self._waiting = self._n = 0
@@ -157,6 +170,7 @@ class LapWatch:
         theirs.close()
 
     def _tell(self, *message) -> None:
+        """Send a message to the counting process; a failure is kept in error."""
         if self.error is None:
             try:
                 self._pipe.send(message)
@@ -164,6 +178,8 @@ class LapWatch:
                 self.error = str(exc) or type(exc).__name__
 
     def _listen(self) -> None:
+        """Take the answers that have come, without waiting, leaving out those from before a reset; note a
+        counting process that has died."""
         try:
             while self.error is None and self._pipe.poll():
                 state = self._pipe.recv()           # (one for each picture, in their order)
@@ -193,14 +209,17 @@ class LapWatch:
         self._turned = self._gone = 0.0
 
     def set_calibration(self, calibration: Calibration) -> None:
+        """Tell the counter that the camera's calibration changed."""
         self._tell("view", calibration)
 
     def reset(self) -> None:
+        """Count anew; the answers still on their way are from before and will be left out."""
         self._tell("reset")
         self._old = self._waiting
         self.state = LapState()
 
     def close(self) -> None:
+        """End the counting process (by force if it does not end within a second) and free the shared memory."""
         self._tell("end")
         self._process.join(1.0)
         if self._process.is_alive():

@@ -341,20 +341,18 @@ def _calibrate(s, cam, now, image, seconds=1.5, dt=0.05):
         s.tick(Held())
 
 
-@pytest.mark.parametrize("yaw, says", [(1.5, "Camera checked"), (5.0, "Camera not as usual: it looks 6 deg to the right"),
-                                       (9.0, "Camera not as usual: it looks 10 deg to the right"),
-                                       (-9.0, "Camera not as usual: it looks 8 deg to the left")])
-def test_c_checks_the_camera_and_keeps_its_angle(yaw, says):
-    """One look at a road says less about the camera than what is known: in 21 drives of 2026-12-24/25 C was 2 rows and
-    1.7 deg off a camera that never moved."""
+def test_c_does_nothing_unless_the_camera_was_mounted_anew():
+    """The camera's angle is known from whole drives (core/car_specs.py), better than one look at a road says it: in 21
+    drives of 2026-12-24/25 such a look was 2 rows and 1.7 deg off a camera that never moved."""
     from driver.camera import CAR_MOUNT, Mount
     from tests.test_mount import road_frame
     s, cam, link, now = setup()
     before = s.driver.birdseye
-    _calibrate(s, cam, now, road_frame(Mount(horizon_row=195.0, yaw_deg=yaw)))
-    assert s.notice.startswith(says)
-    assert s.mount == CAR_MOUNT and s.driver.birdseye is before
-    assert all(c == Command.stop() for c in link.sent)
+    _calibrate(s, cam, now, road_frame(Mount(horizon_row=195.0, yaw_deg=5.0)))
+    assert s.notice is None and s.mount == CAR_MOUNT and s.driver.birdseye is before
+    s.handle(Action.TOGGLE_MODE)
+    s.handle(Action.CALIBRATE)
+    assert s.driver_drives and s.notice is None                       # and does not hold a car that drives
 
 
 def test_a_camera_mounted_anew_is_measured_with_c():
@@ -371,14 +369,12 @@ def test_a_camera_mounted_anew_is_measured_with_c():
     assert abs(s.mount.horizon_row - 196.0) < 1.0          # a restart keeps the mount
 
 
-@pytest.mark.parametrize("new, says", [(False, "Not checked: horizon"), (True, "Calibrated")])
-def test_only_a_camera_mounted_anew_may_look_far_from_the_usual_horizon(new, says):
+def test_a_camera_mounted_anew_may_look_far_from_the_usual_horizon():
     from driver.camera import Mount
     from tests.test_mount import road_frame
-    s, cam, link, now = measuring() if new else setup()
+    s, cam, link, now = measuring()
     _calibrate(s, cam, now, road_frame(Mount(horizon_row=200.0)))
-    assert s.notice.startswith(says)
-    assert new or "the camera is tilted" in s.notice           # the road may be to blame, or the camera
+    assert s.notice.startswith("Calibrated")
 
 
 def test_the_window_knows_the_cameras_lean():
@@ -395,9 +391,7 @@ def test_the_window_knows_the_cameras_lean():
 
 def test_c_while_driving_is_refused_and_does_not_move_the_car():
     from tests.test_mount import road_frame
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     feed(cam, now, 0, road_frame())
     s.handle(Action.TOGGLE_MODE)                       # auto
     s.tick(Held())
@@ -430,9 +424,7 @@ def test_auto_says_when_a_new_cameras_angle_was_not_measured():
 
 def test_the_car_stays_stopped_while_calibrating():
     from tests.test_mount import road_frame
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     feed(cam, now, 0, road_frame())
     s.handle(Action.CALIBRATE)
     now[0] += 0.05
@@ -479,23 +471,19 @@ def _still_road(s, cam, now, until, start_index=100, dt=0.05):
 
 def test_c_measures_a_full_second_of_frames_taken_after_the_key():
     from core.car_specs import CAMERA_DELAY_S
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     _still_road(s, cam, now, 0.2, start_index=0)
     s.handle(Action.CALIBRATE)
     pressed = now[0]
     # frames arriving in the camera's delay were taken before the key
     i = _still_road(s, cam, now, pressed + CAMERA_DELAY_S + 0.95)
-    assert s.notice.startswith("Checking")
+    assert s.notice.startswith("Calibrating")
     _still_road(s, cam, now, pressed + CAMERA_DELAY_S + 1.1, start_index=i)
-    assert s.notice.startswith("Camera checked")
+    assert s.notice.startswith("Calibrated")
 
 
 def test_c_without_video_is_refused():
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     s.handle(Action.CALIBRATE)
     assert "video" in s.notice
     _still_road(s, cam, now, 2.0)
@@ -503,20 +491,18 @@ def test_c_without_video_is_refused():
 
 
 def test_c_ends_when_the_video_stops():
-    now = [0.0]
-    cam, link = FakeCamera(), FakeLink()
-    s = CarSession(cam, link, clock=lambda: now[0])
+    s, cam, link, now = measuring()
     _still_road(s, cam, now, 0.2, start_index=0)
     s.handle(Action.CALIBRATE)
     _still_road(s, cam, now, 0.5)
     for _ in range(20):                                # no new frames for a second
         now[0] += 0.05
         s.tick(Held())
-    assert "video" in s.notice and s.notice.startswith("Not checked")
+    assert "video" in s.notice and s.notice.startswith("Not calibrated")
     assert link.sent[-1] == Command.stop()
 
 
-# --- a locked speed, to measure the car's speeds (tools/speed_from_video.py) ---------------
+# --- the driver's command on its way to the car ---------------------------------------------
 
 class _StubDriver:
     """Drives at the command it is given; records what it was told ran."""
@@ -563,128 +549,28 @@ def test_the_command_goes_out_before_the_road_is_drawn():
     assert order == [before + 1] and link.sent[-1] == Command(62, 25)
 
 
-def test_a_locked_speed_replaces_the_drivers_speed_and_keeps_its_steering():
+def test_the_car_gets_the_drivers_own_command():
     s, cam, link, now = _auto_with(Command(62, 25))
-    s.lock_speed(40)
     _tick(s, cam, now, 0)
-    assert link.sent[-1] == Command(62, 40)
-    assert s.driver.told[-1] == Command(62, 40)          # the driver knows the speed that ran
-    assert "40" in s.notice
+    assert link.sent[-1] == s.driver.told[-1] == Command(62, 25)
 
 
-def test_the_driver_may_still_stop_or_back_up_with_a_locked_speed():
-    for speed in (0.0, -20.0):
-        s, cam, link, now = _auto_with(Command(50, speed))
-        s.lock_speed(60)
-        _tick(s, cam, now, 0)
-        assert link.sent[-1].speed == speed
-
-
-def test_the_same_key_again_unlocks_the_speed():
-    s, cam, link, now = _auto_with(Command(50, 25))
-    s.lock_speed(40)
-    s.lock_speed(40)
-    _tick(s, cam, now, 0)
-    assert link.sent[-1].speed == 25 and s.speed_lock is None
-    assert "off" in s.notice
-
-
-def test_restart_clears_the_locked_speed():
-    s, cam, link, now = _auto_with(Command(50, 25))
-    s.lock_speed(70)
-    s.handle(Action.RESTART)
-    assert s.speed_lock is None
-
-
-def test_space_stops_the_car_but_keeps_the_locked_speed_for_the_next_auto():
-    # SPACE, then M again: Auto must start at the locked speed, never at the driver's own
-    # (up to 100 %), which is what happened on the track on 2026-12-16
-    s, cam, link, now = _auto_with(Command(50, 95))
-    s.lock_speed(30)
-    s.handle(Action.EMERGENCY_STOP)
-    assert s.speed_lock == 30 and s.mode == "manual"
-    s.handle(Action.TOGGLE_MODE)
-    _tick(s, cam, now, 0)
-    assert link.sent[-1].speed == 30
-
-
-def test_a_speed_locked_in_manual_holds_from_autos_first_frame():
-    s, cam, link, now = setup()
-    s.driver = _StubDriver(Command(50, 95))
-    s.lock_speed(30)
-    s.handle(Action.TOGGLE_MODE)
-    _tick(s, cam, now, 0)
-    assert link.sent[-1].speed == 30
-
-
-def test_a_locked_speed_does_not_move_the_car_in_manual():
-    s, cam, link, now = setup()
-    s.lock_speed(50)
-    feed(cam, now, 0)
-    s.tick(Held())
-    assert s.mode == "manual" and link.sent[-1] == Command.stop()
-
-
-def test_w_in_manual_drives_at_the_locked_speed_and_s_stops():
-    # measuring on a bare floor (tools/tile_odometry.py), where Auto finds no road: the
-    # user steers, W starts at the locked speed at once and keeps it, S stops
-    s, cam, link, now = setup()
-    s.lock_speed(30)
-    for i, held in enumerate([Held(faster=True), Held(), Held(right=True), Held(slower=True), Held()]):
+def test_keys_that_once_changed_the_drive_do_nothing(monkeypatch):
+    """The digits locked Auto's speed (up to 100 %), [ and ] moved the wheels' middle: they were for measuring the car."""
+    import pygame
+    from core import controls
+    from sim import broadcast
+    pygame.init()
+    monkeypatch.setattr(broadcast, "render", lambda *a: None)
+    s, cam, link, now = _auto_with(Command(62, 25))
+    middle, window = controls.STEERING_BYTE_CENTER, pygame.display.set_mode((640, 360))
+    for i, name in enumerate(["K_1", "K_9", "K_0", "K_PERIOD", "K_LEFTBRACKET", "K_RIGHTBRACKET", "K_c"]):
         now[0] = i * 0.05
         feed(cam, now, i)
-        s.tick(held)
-        if i < 3:
-            assert link.sent[-1].speed == 30
-    assert link.sent[-3].wheel > 50
-    assert link.sent[-2].speed == 0 and link.sent[-1].speed == 0
-
-
-def test_the_speed_cannot_be_locked_while_the_menu_is_open():
-    s, cam, link, now = setup()
-    s.handle(Action.TOGGLE_MENU)
-    s.lock_speed(50)
-    assert s.speed_lock is None
-
-
-def test_digit_keys_lock_10_to_100_percent():
-    import pygame
-    from sim.broadcast import SPEED_KEYS
-    assert SPEED_KEYS[pygame.K_1] == 10 and SPEED_KEYS[pygame.K_9] == 90 and SPEED_KEYS[pygame.K_0] == 100
-
-
-def test_the_straight_byte_is_trimmed_one_byte_at_a_time(monkeypatch):
-    from core import controls
-    monkeypatch.setattr(controls, "STEERING_BYTE_CENTER", 0x76)
-    s, cam, link, now = setup()
-    s.trim_straight(-1)
-    s.trim_straight(-1)
-    assert controls.wheel_to_byte(50) == 0x74          # what the car gets for straight
-    assert "0x74" in s.notice
-    s.trim_straight(+1)
-    assert controls.wheel_to_byte(50) == 0x75
-
-
-def test_the_straight_byte_stays_inside_the_locks(monkeypatch):
-    from core import controls
-    monkeypatch.setattr(controls, "STEERING_BYTE_CENTER", controls.STEERING_BYTE_LEFT + 1)
-    s, cam, link, now = setup()
-    s.trim_straight(-1)
-    assert controls.STEERING_BYTE_CENTER == controls.STEERING_BYTE_LEFT + 1
-
-
-def test_bracket_keys_trim_the_straight():
-    import pygame
-    from sim.broadcast import TRIM_KEYS
-    assert TRIM_KEYS == {pygame.K_LEFTBRACKET: -1, pygame.K_RIGHTBRACKET: +1}
-
-
-def test_the_period_key_locks_5_percent():
-    # since 0xFF the car already moves at 10 % (~15 cm/s, 2026-12-16): 5 % is the slow end
-    import pygame
-    from sim.broadcast import SPEED_KEYS
-    assert SPEED_KEYS[pygame.K_PERIOD] == 5 and SPEED_KEYS[pygame.K_KP_PERIOD] == 5
-    assert len(SPEED_KEYS) == 12
+        press = pygame.event.Event(pygame.KEYDOWN, key=getattr(pygame, name))
+        broadcast._race_frame(window, s, broadcast.Layout((640, 360)), [press], pygame.Rect(0, 0, 640, 360), 0.05)
+        assert link.sent[-1] == Command(62, 25) and s.mode == "auto" and s.notice is None
+    assert controls.STEERING_BYTE_CENTER == middle
 
 
 # --- the window's loop wakes on a new frame -----------------------------------------------

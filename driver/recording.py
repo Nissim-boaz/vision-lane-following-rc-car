@@ -51,12 +51,17 @@ def durations(times: Sequence[float], fps: float) -> List[float]:
 
 
 def _writer(path: Path, fps: float, size: Tuple[int, int]) -> cv2.VideoWriter:
+    """A new mp4 file for pictures of this size (width, height)."""
     return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
 
 
 class Recorder:
+    """One run's files: <stem>_overlay.mp4, <stem>.csv and, with original, <stem>_original.mp4 (the pictures as they
+    came). They are complete only once it is closed."""
+
     def __init__(self, out_dir: Union[str, Path], stem: str, fps: float,
                  frame_size: Tuple[int, int], original: bool = False):
+        """Opens the files in out_dir, which is made if it is not there. frame_size: (width, height) of the pictures."""
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         self.fps = fps                      # the videos' frame rate until they are closed
@@ -79,6 +84,7 @@ class Recorder:
         return shown
 
     def close(self) -> None:
+        """Finish the files. Only then the pictures get their own times (_set_times): the video has to be complete."""
         self.overlay.release()
         if self.original is not None:
             self.original.release()
@@ -111,6 +117,7 @@ class BackgroundRecorder:
     too, so none is lost. A failure ends the saving, not the driving: close() raises it."""
 
     def __init__(self, recorder: Recorder, max_waiting: int = 60):
+        """Starts the saving thread."""
         self._recorder = recorder
         self._waiting: queue.Queue = queue.Queue(max_waiting)
         self.error: Optional[Exception] = None      # why the saving ended early, if it did
@@ -119,6 +126,7 @@ class BackgroundRecorder:
         self._thread.start()
 
     def write(self, frame: np.ndarray, result: DriveResult, t: float, index: int) -> None:
+        """Hand one frame to the saving thread, which gives it to Recorder.write."""
         self._waiting.put((frame, result, t, index))
 
     def close(self) -> None:
@@ -133,6 +141,7 @@ class BackgroundRecorder:
             raise self.error
 
     def _run(self) -> None:
+        """The saving thread: writes one frame after the other, until close sends None."""
         while (item := self._waiting.get()) is not None:
             if self.error is not None:
                 continue                    # keep taking them, or write() would wait forever

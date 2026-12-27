@@ -50,6 +50,7 @@ class LiveCar:
         return self._camera is not None
 
     def open(self) -> None:
+        """Start the car's camera and the wait for its first picture, unless already waiting."""
         if not self.waiting:
             self._end_closing()                 # never two streams from the car at once
             self.error, self._since = None, self._clock()
@@ -89,6 +90,7 @@ class LiveCar:
         self._end_closing()
 
     def _end_closing(self) -> None:
+        """Wait for a camera that is being closed."""
         closing, self._closing = self._closing, None
         if closing is not None:
             closing.join()
@@ -96,6 +98,7 @@ class LiveCar:
 
 class Title:
     def __init__(self, live: Optional[LiveCar] = None):
+        """live: opens the real car; without it LIVE only says how to drive it."""
         self.live = live
         self.selected = 0
         self.message: Optional[str] = None
@@ -134,16 +137,19 @@ class Title:
         return self.live is not None and self.live.waiting
 
     def select(self, i: int) -> None:
+        """Select choice i (it wraps around), not while the car is waited for."""
         if not self.waiting:
             self.selected = int(i) % len(CHOICES)
 
     def move(self, step: int) -> None:
+        """An arrow key: end the start lights and select the choice step further on."""
         self.go()
         if not self.waiting:
             self.message = None
             self.select(self.selected + step)
 
     def choose(self) -> None:
+        """Take the selected choice: TRACKS sets chosen, LIVE starts opening the car."""
         self.go()
         if self.waiting:
             return
@@ -171,5 +177,6 @@ class Title:
         return session
 
     def close(self) -> None:
+        """Before the program ends: close the car's camera and wait for it."""
         if self.live is not None:
             self.live.end()

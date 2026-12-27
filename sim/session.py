@@ -78,6 +78,7 @@ class ManualControl:
 
 
 def with_main_menu(items: Tuple[str, ...]) -> Tuple[str, ...]:
+    """The menu with "Main menu" added before its last item."""
     return (*items[:-1], MAIN_MENU, items[-1])
 
 
@@ -87,21 +88,9 @@ def _file_safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "track"
 
 
-def track_after(name: str) -> str:
-    """The next track for the T key: dark mat, white board, then long:1, long:2, ...
-    (random:<n> goes on to random:<n+1>)."""
-    if name == "dark_mat":
-        return "white_board"
-    for prefix in ("random:", "long:"):
-        if name.startswith(prefix) and name[len(prefix):].isdigit():
-            return f"{prefix}{int(name[len(prefix):]) + 1}"
-    return "long:1"
-
-
 class Action(Enum):
     TOGGLE_MODE = auto()
     RESTART = auto()
-    NEXT_TRACK = auto()
     TOGGLE_RECORD = auto()
     TOGGLE_PAUSE = auto()
     TOGGLE_MENU = auto()
@@ -112,7 +101,7 @@ class Action(Enum):
     EMERGENCY_STOP = auto()
     TRACKS = auto()             # back to the track screen
     PUSH = auto()               # bump the car: turn it by 40-120 degrees, either way
-    CALIBRATE = auto()          # the real car: measure the camera's mount (driver/mount.py)
+    CALIBRATE = auto()          # the real car with --measure-camera: measure its mount (driver/mount.py)
     TOGGLE_VIEW = auto()        # the inset with what the driver sees from above
 
 
@@ -129,6 +118,8 @@ class Session:
     def __init__(self, track: str = FIRST_TRACK, sim: Optional[Union[SimParams, str, dict]] = None,
                  params: Optional[Params] = None, seed: int = 0, out_dir: str = "output",
                  record: bool = False):
+        """Start a race on the track. sim: simulator settings, or their file, on top of the track's own;
+        params: the driver's; seed: for the race and the bumps; record: save it in out_dir from the start."""
         # None: every track's own; a settings file goes on top of it (sim.params.sim_for), as it is now
         self._sim_given = read_sim_params(sim) if isinstance(sim, (str, Path)) else sim
         self.params = params or Params()
@@ -153,6 +144,7 @@ class Session:
 
     @property
     def recording(self) -> bool:
+        """Whether this drive is being recorded."""
         return self._recorder is not None
 
     @property
@@ -162,6 +154,7 @@ class Session:
 
     @property
     def race_over(self) -> bool:
+        """Whether the race's time is over."""
         return self.race.finished
 
     @property
@@ -176,6 +169,7 @@ class Session:
 
     @property
     def best_lap(self) -> Optional[float]:
+        """The shortest lap of this race in seconds, None before the first one."""
         return min(self.race.lap_times) if self.race.lap_times else None
 
     @property
@@ -198,6 +192,8 @@ class Session:
     # --- the race -----------------------------------------------------------------
 
     def _new_race(self, track: str) -> None:
+        """Begin a race on this track (the same name: a restart) with a new car and driver. A running
+        recording ends; Auto or Manual stays as it was."""
         self._stop_recording()
         # a restart reuses the loaded track: a saved file may have changed or gone since
         same = getattr(self, "race", None) is not None and track == self.track_name
@@ -214,6 +210,7 @@ class Session:
         self._held = Held()
 
     def _control(self, result: DriveResult) -> Union[Command, ManualCommand]:
+        """The race's control: the held keys' command in Manual, else the driver's; kept in wanted."""
         self.wanted = self.manual.update(self._held) if self.mode == "manual" else result.command
         return self.wanted
 
@@ -234,6 +231,7 @@ class Session:
     # --- recording ------------------------------------------------------------------
 
     def _start_recording(self) -> None:
+        """Open a recorder under a new name of track, seed and time in out_dir."""
         base = f"{_file_safe(self.race.track.name)}_{self.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
         stem, n = base, 1
         while (Path(self.out_dir) / f"{stem}.csv").exists():   # never overwrite a recording
@@ -242,6 +240,7 @@ class Session:
         self._recorder = Recorder(self.out_dir, stem, self.sim.fps, (FRAME_WIDTH, FRAME_HEIGHT), original=True)
 
     def _stop_recording(self) -> None:
+        """Finish the recording's files, if one is running."""
         if self._recorder is not None:
             self._recorder.close()
             self._recorder = None
@@ -253,6 +252,17 @@ class Session:
     # --- actions ---------------------------------------------------------------------
 
     def handle(self, action: Action) -> None:
+        """Carry out one action of a key or a click.
+
+            menu open: only the menu's keys and Quit count; closed: the menu's arrows and Enter do nothing
+            Auto to Manual: the keys take over from the driver's last command
+            Manual to Auto: the driver forgets its motion
+            restart, recording, view, pause, menu
+            a chosen menu item: close the menu, then do what it says
+            Quit, Tracks: also end the recording
+            a bump: turn the car 40-120 degrees to either side
+            emergency stop: Manual, speed 0, wheels straight
+        """
         if self.menu_open and action not in _MENU_ACTIONS:
             return
         if not self.menu_open and action in (Action.MENU_UP, Action.MENU_DOWN, Action.MENU_SELECT):
@@ -266,8 +276,6 @@ class Session:
                 self.mode = "auto"
         elif action == Action.RESTART:
             self._new_race(self.track_name)
-        elif action == Action.NEXT_TRACK:
-            self._new_race(track_after(self.track_name))
         elif action == Action.TOGGLE_RECORD:
             if self.recording:
                 self._stop_recording()

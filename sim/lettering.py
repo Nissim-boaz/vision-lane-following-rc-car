@@ -66,6 +66,7 @@ def _canvas(text: str, height: int, around: float):
 
 
 def _draw(mask: np.ndarray, paths, width_px: float) -> None:
+    """Draw the strokes into the mask, width_px wide."""
     for p in paths:
         cv2.polylines(mask, [np.round(p * 16).astype(np.int32)], False, 255, max(1, round(width_px)), cv2.LINE_AA, 4)
 

@@ -28,6 +28,7 @@ from sim.search import SearchSpace, parallel_evaluator, search, write_report
 
 
 def _fail(message: str) -> int:
+    """Print the error; returns the exit code 2."""
     print(f"error: {message}", file=sys.stderr)
     return 2
 
@@ -36,6 +37,7 @@ def _checkpointed(evaluate, path: Path, settings: dict, done: list):
     """evaluate, but candidates already in `done` (in the same order) take their saved
     score, and every new score is saved to `path` right away."""
     def run(batch):
+        """Score a batch, taking the saved scores for its first candidates where they are the same ones."""
         start = len(run.seen)
         cached = []
         for i, values in enumerate(batch):
@@ -57,6 +59,12 @@ def _checkpointed(evaluate, path: Path, settings: dict, done: list):
 
 
 def main(argv=None) -> int:
+    """The command line: search for better parameters and save the best with a report.
+
+        load the search space and the starting parameters
+        --resume: take the saved scores, only if that run had the same settings
+        search(), scoring on the training scenarios, saving a checkpoint after every batch
+        save the best parameters and the report, delete the checkpoint"""
     ap = argparse.ArgumentParser(description="Tune the driver's parameters in the simulator.")
     ap.add_argument("--budget", type=int, default=200, help="candidates to try (default 200)")
     ap.add_argument("--scenarios", type=int, default=16, help="training scenarios (default 16)")
@@ -100,6 +108,7 @@ def main(argv=None) -> int:
     started = time.perf_counter()
 
     def progress(done: int, best: float) -> None:
+        """Print how far the search is."""
         print(f"{done}/{args.budget} candidates, best score {best:.2f}, {time.perf_counter() - started:.0f} s",
               flush=True)
 

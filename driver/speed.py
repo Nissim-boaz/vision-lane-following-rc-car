@@ -53,13 +53,23 @@ class CarSpeed:
         self.reset()
 
     def reset(self) -> None:
+        """Start over from a standing car."""
         self.cm_s = 0.0
         self.seen = False           # the last frame's speed was measured, not taken from the command
         self._side, self._side_s = 0, 0.0           # at full lock to this side for so long
 
     def update(self, cmd: Command, dt: float, yaw_deg: Optional[float], floor_cm: Optional[float]) -> float:
         """How far (cm) the car drove since the last frame, dt seconds ago, under cmd: yaw_deg is how far it
-        turned (+ = right) and floor_cm how far the floor came nearer, None when not measured."""
+        turned (+ = right) and floor_cm how far the floor came nearer, None when not measured.
+
+            count for how long the wheel has been at full lock to this side
+            for long enough (LOCK_SETTLED_S), and the yaw is known: the way is the arc of the car's own full-lock
+                circle for that yaw
+            else the way is how far the floor came nearer
+            the way was measured, and this is no gap in the video: the speed goes toward this frame's (SMOOTH_S)
+            else the speed goes toward the command's, slowly, or quickly when it is to stop, and the way is what
+                the car drives at that speed, in GAP_MAX_S at most
+        """
         side = lock_side(cmd.wheel)
         self._side_s = self._side_s + dt if side == self._side else 0.0
         self._side = side
@@ -123,6 +133,7 @@ class SpeedHold:
     the three ways of driving, and each has a smaller one of its own."""
 
     def __init__(self, params: Params):
+        """An average battery, until the car shows how good its own is."""
         self.params = params
         self.shared = 0.0                                       # how much more throttle (%) the battery is worth...
         self.own: Dict[int, float] = {0: 0.0, 1: 0.0, -1: 0.0}  # ...and on the road, at full lock to each side
@@ -162,7 +173,8 @@ class SpeedHold:
         self._level()
 
     def _level(self) -> None:
-        """No climb."""
+        """No climb, and nothing that the ground takes. The battery is remembered as it is known now: a climb goes
+        back to it."""
         self._takes, self._climb_s = 0.0, None  # the throttle (%) that the ground takes, and for how long the car climbs
         self._behind = 0.0                      # ...by what share it is slower than the speed asked for shows by now
         self._worth = self.shared, dict(self.own)           # the battery, as it was known before
@@ -173,7 +185,14 @@ class SpeedHold:
 
     def soon_cm_s(self, t: float, dt: float, speed: CarSpeed) -> float:
         """The car's mean speed over the STEER_LAG_S after this frame's picture, dt after the last one: as measured,
-        and as much more as the speed asked for lately is still to give. Once per frame, before its command."""
+        and as much more as the speed asked for lately is still to give. Once per frame, before its command.
+
+            nothing was asked for yet: the measured speed
+            model: the speed that what was asked for gives the car by now (ANSWER_S late, time constant MOTOR_S)
+            shown: how much of the model CarSpeed shows by now, which is SMOOTH_S behind it
+            go on with the model over the next STEER_LAG_S, by what was already asked for, and take its mean there
+            the answer: the measured speed, and as much more as that mean is above shown
+        """
         if not self._asked:
             self._model = self._shown = speed.cm_s
             self._soon = speed.cm_s
@@ -198,7 +217,19 @@ class SpeedHold:
         return float(np.interp(cm_s, self._tables[side], PCT))
 
     def learn(self, t: float, dt: float, speed: CarSpeed) -> None:
-        """This frame's speed against the throttle sent a moment ago."""
+        """This frame's speed against the throttle sent a moment ago.
+
+            find the throttle that the car answers by now: the one sent DELAY_S ago (none yet: nothing to learn)
+            it is for another way of driving (the road, a lock to either side), or a stop, or the speed was not seen
+                for CLIMB_BLIND_S: whatever climb there was is over
+            gas: how much of that throttle the speed shows by now (time constant TAU_S)
+            the speed was not seen, the throttle is a stop, or this way of driving is too new: nothing to learn
+            worth: the table's throttle for the speed that was seen, less gas
+            error: how much more that is than what is known of the battery
+            the ground takes the throttle (_climbs), or gas changed within STEADY_S: that says nothing of the battery
+            else what is known of the battery goes toward worth, quickly in the first seconds, slowly later:
+                most of the error (ERROR_MAX at most) for all ways of driving, the rest (OWN_SHARE) for this one alone
+        """
         while self._sent and self._sent[0][0] <= t - DELAY_S:
             self._late = self._sent.popleft()
         if self._late is None:
@@ -230,7 +261,18 @@ class SpeedHold:
         self.own[side] = max(-TRIM[1], min(-TRIM[0], worth)) - self.shared
 
     def _climbs(self, dt: float, takes: float, speed: CarSpeed) -> bool:
-        """With speed_hold_climb: whether something slows the car that is not its battery."""
+        """With speed_hold_climb: whether something slows the car that is not its battery. takes is how much throttle
+        (%) the car gets and does not show in its speed, the battery counted in.
+
+            off, or the battery is not known yet: no
+            the newest command is for another lock, or for the road again: only say whether a climb was going on
+            smooth takes over the last frames, and see by what share the car is slower than it should show by now
+            a climb goes on until the ground takes CLIMB_TO or less; count how long it lasts
+            it begins where the ground takes more than CLIMB_FROM and the car has not even CLIMB_SHARE of that speed:
+                the battery is then again what it was before the ground took any
+            no climb, and the ground takes little: remember the battery as it is known now
+            the answer: a climb goes on, and has not lasted longer than CLIMB_S
+        """
         if self.params.speed_hold_climb <= 0 or self._learned_s < BATTERY_S:
             return False
         if self._sent and self._sent[-1][2] != self._side:
@@ -263,7 +305,14 @@ class SpeedHold:
         return max(push, climb) if climb > 0 else push
 
     def command(self, t: float, cmd: Command) -> Command:
-        """The command that goes to the car for the controller's cmd."""
+        """The command that goes to the car for the controller's cmd.
+
+            note the speed that is asked for (soon_cm_s goes by it)
+            a stop, or a way back: it goes out as it is
+            else its throttle, moved for the battery (trim) and for the speed that is missing (_push)
+            the nearest throttle byte is sent; what that rounds off goes into the next frame's
+            note what was sent (learn compares the speed with it)
+        """
         side = lock_side(cmd.wheel)
         self._asked.append((t, travel_cm_s(cmd, self.params)))
         if speed_to_byte(cmd.speed) <= THROTTLE_STOP_BYTE:

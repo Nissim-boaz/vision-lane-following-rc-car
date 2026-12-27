@@ -38,6 +38,7 @@ SPARE = 1.35                # a smaller picture only if it is this much too slow
 
 
 def _surface(bgra: np.ndarray) -> pygame.Surface:
+    """A pygame surface of a BGRA picture, keeping its transparency."""
     h, w = bgra.shape[:2]
     out = pygame.image.frombuffer(np.ascontiguousarray(bgra).tobytes(), (w, h), "BGRA")
     return out.convert_alpha() if pygame.display.get_surface() is not None else out
@@ -82,6 +83,7 @@ class SceneBuilder:
         self._thread.start()
 
     def _run(self) -> None:
+        """The thread's work: build the scene."""
         try:
             self.scene = self._build(self._progress)
         except Exception as exc:                # noqa: BLE001  a picture is not worth a window that stays shut
@@ -89,13 +91,16 @@ class SceneBuilder:
         self.built = 1.0
 
     def _progress(self, part: float) -> None:
+        """Take the builder's report of how far it is (0 to 1)."""
         self.built = min(0.99, float(part))     # 1 only with the scene in place
 
     def wait(self, timeout_s: float = 10.0) -> None:
+        """Wait until the scene is built, at most this long."""
         self._thread.join(timeout_s)
 
 
 def _build_scene(progress):
+    """The title's scene; imported here, in the builder's thread, when it is first needed."""
     from sim.title_scene import TitleScene
     return TitleScene(progress)
 
@@ -104,6 +109,7 @@ class TitleLayout:
     """Where everything goes in a window of the given size, and what a click hits."""
 
     def __init__(self, size: Tuple[int, int]):
+        """Scale everything to the window (u = 1 at 1280x720) and draw the lettering once."""
         pygame.font.init()
         self.size = w, h = size
         u = self.u = min(h / 720, w / 1280)
@@ -143,6 +149,7 @@ class TitleView:
         self._quality, self._slow = 0, 0
 
     def resize(self, size: Tuple[int, int]) -> None:
+        """A new window size: a new layout, and the scene at full quality again."""
         self.layout = TitleLayout(size)
         self._quality = self._slow = 0
 
@@ -198,6 +205,8 @@ class TitleView:
             self._lines(screen, run)
 
     def _scene(self, screen: pygame.Surface, run: float) -> None:
+        """Draw the scene, fading in; run: seconds since the lights went out. When it is often too slow it is
+        drawn smaller and scaled up, and stays so until the window is resized."""
         w, h = screen.get_size()
         q = QUALITY[self._quality]
         size = (max(64, round(w * q)), max(36, round(h * q)))
@@ -225,12 +234,15 @@ class TitleView:
             screen.blit(lamp, lamp.get_rect(center=(box.left + 2 * r + i * step, box.centery)))
 
     def _name(self, screen: pygame.Surface, run: float) -> None:
+        """The game's name, uncovered from left to right during NAME_S."""
         part = min(1.0, max(0.0, (run - NAME_S[0]) / (NAME_S[1] - NAME_S[0])))
         for picture, at in ((self.layout.small_name, self.layout.small_at), (self.layout.big_name, self.layout.big_at)):
             w, h = picture.get_size()
             screen.blit(picture, at, (0, 0, round(w * part), h))
 
     def _draw_plate(self, screen: pygame.Surface, i: int, run: float) -> None:
+        """The plate of choice i: it slides in from the left, stands out when selected, and LIVE has a beating
+        red light and says when the car is being connected to."""
         begin, long, later = PLATES_S
         x = min(1.0, max(0.0, (run - begin - i * later) / long))
         if x <= 0:
@@ -254,6 +266,7 @@ class TitleView:
         screen.blit(label, label.get_rect(midleft=(r.left + round(246 * u), r.centery)))
 
     def _lines(self, screen: pygame.Surface, run: float) -> None:
+        """Once the plates are in: the message under them, if any, and the line of keys at the bottom."""
         if run < PLATES_S[0] + PLATES_S[1]:
             return
         layout, title = self.layout, self.title

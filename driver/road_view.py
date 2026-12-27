@@ -28,12 +28,14 @@ from driver.simple.points import DASH, LEFT, RIGHT
 
 @dataclass
 class RoadView:
+    """The road's three lines as the overlay draws them."""
     left: np.ndarray                 # (N, 2) the road's left border, pixels, near to far
     right: np.ndarray                # (N, 2) its right border, the same samples
     center: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))    # (N, 2) its dashes, or its middle
 
     @staticmethod
     def empty() -> "RoadView":
+        """No road: three lines without a point."""
         return RoadView(np.zeros((0, 2)), np.zeros((0, 2)))
 
 
@@ -75,6 +77,7 @@ DOTS_CM = (0.5, 1.5)     # a dot of the driver's is drawn on the drawn center li
 
 
 class _Found(NamedTuple):
+    """The road's lines, as they were found beside one way."""
     line: np.ndarray        # (N, 2) the way along which the view was straightened, pixels, near to far
     normal: np.ndarray      # (N, 2) to the right of it
     off: np.ndarray         # (3, N) how far to the right of it the left border, the right one and the dashes are; nan:
@@ -86,6 +89,8 @@ class RoadOnLines:
     """The road as it is drawn: see above."""
 
     def __init__(self, params: Params, birdseye: BirdsEye):
+        """Works out once where the strip below the view (BELOW_CM) lies in the camera's picture: the view does not
+        reach there, so the lines in it are looked for in the picture itself (_with_below)."""
         self.params, self.ppc = params, birdseye.px_per_cm
         self.h, self.below = birdseye.height_px, int(round(BELOW_CM * birdseye.px_per_cm))
         rows, cols = np.mgrid[self.h:self.h + self.below, 0:birdseye.width_px]
@@ -97,6 +102,7 @@ class RoadOnLines:
         self._forget()
 
     def _forget(self) -> None:
+        """Another road: neither what was learned of the last one nor where it was drawn says anything about it."""
         self._halves = np.array([-0.5, 0.5])        # how far the left and the right border usually are from the dashes, in
                                                     # road widths
         self._center = np.zeros((0, 2))             # the center line drawn in this frame
@@ -114,7 +120,16 @@ class RoadOnLines:
 
     def view(self, ideas: Sequence[np.ndarray], width_px: float, ink: Optional[np.ndarray], frame: np.ndarray) -> RoadView:
         """The road, width_px wide. ideas: the ways it may go ((N, 2) pixels of the bird's-eye view each, near to far; an
-        empty one: none). ink: the view's line pixels. frame: the 640x360 picture they were found in."""
+        empty one: none). ink: the view's line pixels. frame: the 640x360 picture they were found in.
+
+            for each idea: straighten the view along it, back to the car too, and find the road's lines there (_along)
+                score = how much of them is seen where they should be; less for a road beside the last one (_goes_on)
+            no idea at all: no road, and forget the last one
+            the best idea: the places where its three lines are drawn (_lines)
+            its dashes lie more than AGAIN_CM beside the idea: once more along these dashes, kept if it scores higher
+            learn how far the borders usually are from the dashes, where both were seen
+            the three lines in pixels of the view (_pixels)
+        """
         best, ink = None, self._with_below(ink, frame)
         for idea in ideas:
             line = _evenly(np.asarray(idea, float).reshape(-1, 2), STEP_CM * self.ppc)
@@ -173,7 +188,8 @@ class RoadOnLines:
         return np.vstack([line[0] + steps * back, line])
 
     def _along(self, ink: np.ndarray, line: np.ndarray, width_px: float) -> _Found:
-        """The road's lines beside this one."""
+        """The road's lines beside this one, and their score: each place seen counts, less the farther it lies from
+        where its line usually is."""
         normal = _right_of(line, round(CHORD_CM / STEP_CM))
         off = self._find(ink, line, normal, width_px)
         aside = np.abs(off - np.array([*self._halves, 0.0])[:, None] * width_px) / width_px
@@ -181,7 +197,19 @@ class RoadOnLines:
 
     def _find(self, ink: np.ndarray, line: np.ndarray, normal: np.ndarray, width_px: float) -> np.ndarray:
         """How far to the right of each point of the line the left border, the right one and the dashes are seen (pixels).
-        (3, N), nan: not there."""
+        (3, N), nan: not there.
+
+            straighten the ink along the line: a row for each of its points, a column for each place across it
+            the pieces of ink that hang together, and how far aside each one is at each point where it is one thin line
+            the dashes: of the pieces near the line, short or far ahead (there dashes blur into one another),
+                the one that is long and near it, with those that go on from it (_Pieces.line_of)
+            from here on aside is counted from the dashes, when they were found
+            each border: of the long pieces on its side, as far aside as a border can be (HALF) and with no other
+                long ink between them and the dashes, the one that is long and near the border's usual place,
+                with those that go on from it
+            no dashes, but two borders, nearer to half a road apart than to a whole one: the one less seen is the
+                dashes, blurred into one line
+        """
         n, reach = len(line), int(ASIDE * width_px)
         k = np.arange(-reach, reach + 1, ACROSS_PX, dtype=np.float32)
         x = np.float32(line[:, :1]) + np.float32(normal[:, :1]) * k
@@ -200,6 +228,7 @@ class RoadOnLines:
         some = (many > 0).reshape(count, n)
         there = (many * ACROSS_PX <= THICK_CM * self.ppc) & (spread <= many * many / 12 + 4)    # one line, not two ends
         there = some & there.reshape(count, n)
+        # where each piece is beside each point (cm, + = right): all its ink, and only where it is one thin line
         at = (mean.reshape(count, n) * ACROSS_PX - reach) / self.ppc
         ink_at, place = np.where(some, at, np.nan), np.where(there, at, np.nan)
         rows = there.sum(axis=1)
@@ -209,6 +238,7 @@ class RoadOnLines:
         def aside(of: np.ndarray, base: np.ndarray) -> np.ndarray:      # how far to the right of there each piece is
             return np.where(of, at - base, 0.0).sum(axis=1) / np.maximum(of.sum(axis=1), 1)
 
+        # the dashes, near the line itself
         base = np.zeros(n)
         middle = aside(there, base)
         dash = pieces.free & (np.abs(middle) <= DASHES * width)
@@ -217,6 +247,7 @@ class RoadOnLines:
             off[DASH] = pieces.line_of(int(np.argmax(np.where(dash, np.minimum(long_cm, 4.0) - np.abs(middle), -np.inf))))
             seen = np.flatnonzero(np.isfinite(off[DASH]))
             base = np.interp(np.arange(n), seen, off[DASH][seen])
+        # the borders, by how far they are from the dashes
         middle, ink_middle = aside(there, base), aside(some, base)
         for i, way in ((LEFT, -1), (RIGHT, 1)):
             far = middle * way
@@ -236,7 +267,13 @@ class RoadOnLines:
 
     def _lines(self, off: np.ndarray, width_px: float) -> Tuple[np.ndarray, np.ndarray]:
         """(where the road's three lines are drawn, where each was seen), both (3, N): how far to the right of each point
-        of the way, given where they were found (off, nan: not there)."""
+        of the way, given where they were found (off, nan: not there).
+
+            each line is smoothed along the road (_local_line); one seen over less than SEEN_CM counts as not seen
+            two lines too near each other or too far apart for a road (APART, HALF): the one less seen is not seen
+            before its first place and past its last one, a line runs beside the ones that are seen there
+            a line that is not seen at all is as far from the others as it usually is
+        """
         lines, seen = np.zeros_like(off), np.isfinite(off)
         for i in (LEFT, RIGHT, DASH):
             if np.count_nonzero(seen[i]) * STEP_CM < SEEN_CM:
@@ -263,7 +300,9 @@ class RoadOnLines:
         return lines, seen
 
     def _pixels(self, road: _Found, lines: np.ndarray, seen: np.ndarray) -> List[np.ndarray]:
-        """The left border, the right one and the dashes as they are drawn, in pixels of the view."""
+        """The left border, the right one and the dashes as they are drawn, in pixels of the view: only the stretch
+        where the way does not break off (_unbroken), and at most ON_CM farther than two of them (or the only one)
+        are seen."""
         a, b = _unbroken(road.line + road.normal * lines[DASH][:, None], round(CHORD_CM / STEP_CM), seen.any(axis=0),
                          _between(seen[DASH]))
         ends = sorted(int(np.flatnonzero(s)[-1]) for s in seen if s.any())
@@ -284,7 +323,14 @@ class _Pieces(NamedTuple):
 
     def line_of(self, start: int) -> np.ndarray:
         """The line that the piece `start` is part of: its own places, and to both sides of it those of each free piece
-        that goes on from the last. None of them is free any more."""
+        that goes on from the last. None of them is free any more.
+
+            both ways, on along the road and back to the car, from the piece `start`:
+                where the piece ends, and its slope over its last places
+                the free pieces that begin at most GAP_CM farther on, near that place or near where the slope
+                    points (GOES_ON)
+                none: the line ends here; else the nearest of them is part of the line: go on from its end
+        """
         out, place = self.place[start].copy(), self.place
         self.free[start] = False
         for way, begins, ends in ((1, self.first, self.last), (-1, self.last, self.first)):     # on, and back to the car

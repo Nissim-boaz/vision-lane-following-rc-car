@@ -141,6 +141,7 @@ def find_board(gray: np.ndarray) -> Optional[np.ndarray]:
 
 
 def _screen_size() -> Tuple[int, int]:
+    """The screen's size in pixels; SCREEN where Windows cannot be asked."""
     try:
         import ctypes
         user32 = ctypes.windll.user32
@@ -150,6 +151,7 @@ def _screen_size() -> Tuple[int, int]:
 
 
 def _reader(name: str):
+    """What opens the stream: OpenCV's reader, or the driver's (open_stream)."""
     return cv2.VideoCapture if name == "opencv" else open_stream
 
 
@@ -171,6 +173,15 @@ def _status(board: np.ndarray, picker: ViewPicker, line: str, flash: bool) -> np
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """The command line: show the board, collect views of it, compute the lens and save it.
+
+        open the camera; no frame within 8 s: give up
+        show the board full screen
+        for each new frame:
+            find the board; it stood still since the frame before: offer it to the ViewPicker
+        stop with VIEWS_DONE views and all four corners covered, or on ENTER with VIEWS_MIN
+        ESC or Q: quit, nothing saved
+        compute the lens; save it unless save_problem() names a reason not to"""
     ap = argparse.ArgumentParser(description="Measure the car camera's lens from a chessboard on the screen.")
     ap.add_argument("--reader", choices=("driver", "opencv"), default="driver",
                     help="driver: the driver's reader (GStreamer, else FFmpeg); opencv: OpenCV's own")
@@ -191,6 +202,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cv2.setWindowProperty(name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
     picker: Optional[ViewPicker] = None
     seen, previous, flash_until = -1, None, 0
+    # collect views until there are enough, or the user stops
     try:
         while True:
             f = camera.latest()
@@ -221,6 +233,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         camera.close()
         cv2.destroyAllWindows()
 
+    # compute the lens, and save it only if it is usable
     lens = calibrate(picker.views, picker.size)
     print(f"{len(picker.views)} views at {picker.size[0]}x{picker.size[1]}: rms {lens.rms_px:.2f} px, "
           f"f {lens.K[0, 0]:.1f} px, centre ({lens.K[0, 2]:.0f}, {lens.K[1, 2]:.0f}), k1 {lens.dist[0]:+.3f}, "

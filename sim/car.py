@@ -8,9 +8,9 @@ pursuit steering assumes.
     speed 0..100  -> target speed in cm/s from the speed table measured on the
                      real car (core.car_specs.speed_cm_s, scaled by
                      max_speed_cm_s), applied speed_delay_s late; the car gets
-                     there gradually (faster when slowing down). The driver never
-                     reverses; manual driving may (ManualCommand, down to
-                     -reverse_max_pct); with turn_slowdown, slower the more the
+                     there gradually (faster when slowing down). Below 0 it backs up,
+                     at most at -reverse_max_pct (the driver on its way back to the
+                     road, or manual driving); with turn_slowdown, slower the more the
                      wheels are turned (core.car_specs.turn_speed_cm_s)
 
 The car's position is its rear axle; heading follows the world convention of
@@ -53,6 +53,7 @@ class CarState:
 
 class Car:
     def __init__(self, sim: SimParams, state: CarState, rng: np.random.Generator, surface: str = "tiles"):
+        """A car at state; each race draws its own small steering offset from straight."""
         self.p = sim
         self.surface = surface              # what it drives on (core.car_specs.SURFACES; the track says)
         self.state = state
@@ -70,7 +71,18 @@ class Car:
         return self._speeds[0][1] if self._speeds[0][0] <= due else 0.0
 
     def step(self, cmd: Union[Command, ManualCommand], dt: float) -> CarState:
-        """Move the car for dt seconds under command cmd."""
+        """Move the car for dt seconds under command cmd.
+
+            wheel = the command's (steer_bytes: as the car's steering byte turns it)
+            target steering angle = its angle (a little less on the mat) + this race's offset
+            speed command: limited to -reverse_max_pct..100, then taken speed_delay_s late
+            throttle_bytes: rounded to what the throttle byte can say
+            straight target speed from the measured table (or the old linear model), with a random part
+            in SUBSTEPS small steps:
+                turn the front wheels toward the target, at most at steer_rate_deg_s
+                turn_slowdown: lower the target speed by how far the wheels are turned
+                bring the speed toward the target (time constant: speeding up or slowing down)
+                move and turn the car (bicycle model)"""
         p, s = self.p, self.state
         grip = car_specs.MAT_STEER_SHARE if self.surface == "mat" else 1.0
         wheel = byte_to_wheel(wheel_to_byte(cmd.wheel)) if p.steer_bytes else cmd.wheel

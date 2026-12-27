@@ -25,7 +25,11 @@ _REVERSE_STEPS = ("rewind", "back")
 
 
 class RecoveryLadder:
+    """The ladder's state from frame to frame: the step it is in, and the last forward commands, which a rewind
+    goes back along."""
+
     def __init__(self, params: Params):
+        """The ladder is off, and there is no way to go back along yet."""
         self.p = params
         self.history: Deque[Command] = deque()   # commands sent moving forward, newest last
         self.step: Optional[str] = None          # rewind, back, search, wait; None = off
@@ -37,6 +41,7 @@ class RecoveryLadder:
 
     @property
     def active(self) -> bool:
+        """The ladder runs: its commands drive the car."""
         return self.step is not None
 
     @property
@@ -51,6 +56,7 @@ class RecoveryLadder:
 
     @property
     def has_history(self) -> bool:
+        """There are forward commands to go back along."""
         return bool(self.history)
 
     def remember(self, cmd: Command, frame_dt: float) -> None:
@@ -63,10 +69,12 @@ class RecoveryLadder:
             self.history.popleft()
 
     def clear_history(self) -> None:
+        """Forget the way back: those commands no longer lead to where the car is."""
         self.history.clear()
         self._entry, self._carry = None, 0.0
 
     def end(self) -> None:
+        """Switch the ladder off: the caller drives again. What is left of the history stays."""
         self.step, self._entry, self._carry = None, None, 0.0
 
     def start(self, t: float, road_side: int, back_first: bool) -> Command:
@@ -88,6 +96,7 @@ class RecoveryLadder:
         return self._command(t)
 
     def _enter(self, step: str, t: float) -> None:
+        """Begin a step at time t (s)."""
         self.step, self._since = step, t
         if step in ("back", "search"):          # the car has left the recorded path
             self.clear_history()
@@ -106,10 +115,18 @@ class RecoveryLadder:
         return Command(wheel=self._entry.wheel, speed=-self.p.rewind_speed)
 
     def _lock(self, side: int) -> float:
+        """The wheel at full lock to a side (+1 right, -1 left)."""
         return float(WHEEL_MAX) if side > 0 else 0.0
 
     def _command(self, t: float) -> Command:
-        """The command of the current step, moving on to the next one when it is over."""
+        """The command of the current step, moving on to the next one when it is over.
+
+            rewind: the last forward commands backward, newest first, for rewind_max_s at most
+                none left, or the time is over: on to back
+            back: in reverse, at full lock away from the road's side, for back_s
+            search: slowly forward, at full lock toward the road's side, for search_s
+            wait: stand
+        """
         p = self.p
         if self.step == "rewind":
             cmd = self._rewind_step() if t - self._since < p.rewind_max_s else None

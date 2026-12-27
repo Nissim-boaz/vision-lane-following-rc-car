@@ -34,6 +34,7 @@ from driver.recording import read_commands, read_times
 
 
 def _mean(values) -> float:
+    """The mean, NaN for no values."""
     return float(np.mean(values)) if len(values) else math.nan
 
 
@@ -83,6 +84,7 @@ def camera_file_for(video: Union[str, Path]) -> Optional[Path]:
 
 
 def _video_frames(path: str) -> Iterator[np.ndarray]:
+    """The video's frames one by one."""
     cap = cv2.VideoCapture(path)
     try:
         while True:
@@ -95,6 +97,7 @@ def _video_frames(path: str) -> Iterator[np.ndarray]:
 
 
 def main(argv=None) -> int:
+    """The command line: replay a recording with its own times, commands and camera, and print the statistics."""
     ap = argparse.ArgumentParser(description="What the driver sees on a recorded video.")
     ap.add_argument("--video", required=True)
     ap.add_argument("--params", help="driver parameters (JSON); default: the built-in ones")

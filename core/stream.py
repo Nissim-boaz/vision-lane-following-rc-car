@@ -39,6 +39,7 @@ STREAM_SIZE = (1280, 720)       # the car's live stream (core/car_specs.py)
 
 
 def find_ffmpeg() -> Optional[str]:
+    """The FFmpeg to run: CAR_FFMPEG, else the one on the PATH; None when there is none."""
     return os.environ.get("CAR_FFMPEG") or shutil.which("ffmpeg")
 
 
@@ -106,9 +107,11 @@ class PipeCapture:
             self._proc = None
 
     def isOpened(self) -> bool:
+        """True while the process runs."""
         return self._proc is not None and self._proc.poll() is None
 
     def read(self):
+        """(True, the next frame), waiting for all its bytes; (False, None) when the stream ends."""
         if self._proc is None or self._proc.stdout is None:
             return False, None
         buf = bytearray(self._nbytes)
@@ -121,6 +124,7 @@ class PipeCapture:
         return True, np.frombuffer(buf, np.uint8).reshape(self._shape)
 
     def release(self) -> None:
+        """Stop the process and close the pipe (safe to call more than once)."""
         if self._proc is None:
             return
         try:
@@ -153,8 +157,17 @@ READERS = ("gstreamer", "ffmpeg", "opencv")
 
 
 def open_stream(url: str):
-    """The fastest reader installed: GStreamer, else FFmpeg, else OpenCV (CAR_READER picks one;
-    a reader that is not installed falls to the next)."""
+    """The fastest reader installed: GStreamer, else FFmpeg, else OpenCV (CAR_READER picks one; a reader that is not
+    installed falls to the next).
+
+    There are readers besides OpenCV's because that one buffers the stream and falls behind (see the module's text).
+
+        reader = CAR_READER, gstreamer when not set (another name: ValueError)
+        transport = CAR_RTSP_TRANSPORT, tcp when not set
+        try only the named reader and those after it in READERS
+        GStreamer is found: read through it, H.264 decoded on the CPU
+        else FFmpeg is found: read through it
+        else OpenCV's own reader"""
     reader = os.environ.get("CAR_READER", "gstreamer").strip().lower()
     if reader not in READERS:
         raise ValueError(f"CAR_READER={reader!r}: use one of {', '.join(READERS)}")

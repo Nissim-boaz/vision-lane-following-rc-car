@@ -49,7 +49,15 @@ def set_durations(path: Union[str, Path], seconds: Sequence[float]) -> None:
 
 
 def _contents(f: BinaryIO) -> Tuple[int, int, bytes]:
-    """Where the file's "moov" box is, where the file ends, and what is in the box."""
+    """Where the file's "moov" box is, where the file ends, and what is in the box. ValueError when the file is not
+    complete.
+
+        walk the boxes of the file from its start, each one: 4 bytes size, 4 bytes name, content
+            size 1: the real size is the 8 bytes behind the name
+            a size too small or past the end of the file: stop
+            keep the first "moov" box
+            jump ahead by the size
+        fail when no "moov" was found or the boxes do not end exactly at the end of the file"""
     end, at, found = f.seek(0, 2), 0, None
     while at < end:
         f.seek(at)
@@ -78,11 +86,17 @@ def _boxes(content: bytes) -> Iterator[Tuple[bytes, bytes]]:
 
 
 def _box(name: bytes, content: bytes) -> bytes:
+    """A box: its size (with the 8 bytes of the header), its name and its content."""
     return struct.pack(">I4s", len(content) + 8, name) + content
 
 
 def _timed(content: bytes, ticks: List[int]) -> bytes:
-    """What is in "moov" (or in a box in it), with the times of the pictures in ticks."""
+    """What is in "moov" (or in a box in it), with the times of the pictures in ticks.
+
+        for each box inside:
+            a box that holds other boxes (HOLDERS): rewrite what is in it, the same way
+            any other box: _changed gives its new content
+        fail when there is more than one track"""
     out, tracks = b"", 0
     for name, box in _boxes(content):
         tracks += name == b"trak"

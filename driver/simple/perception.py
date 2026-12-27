@@ -4,7 +4,7 @@ The road seen as a path along it, in three stages (Params.along_path, #50).
 1. typed points on the left edge, the right edge and the dashes (points.py), with the road
    color kept between frames;
 2. the road width where both edges show (width.py);
-3. the path walked along the road (path.py), carried between frames by the car's own commands
+3. the path walked along the road (path.py), carried between frames by the car's own motion
    (memory.py), also through frames with no line in view.
 
 A road that runs across the view (deep in a turn) is no problem for a path walked along it,
@@ -24,7 +24,7 @@ from driver.params import Params
 from driver.simple.memory import PathMemory, TipMemory
 from driver.simple.params import SimpleParams
 from driver.simple.path import Path, walk_path
-from driver.simple.points import Points, center_estimates, find_points
+from driver.simple.points import Points, find_points
 from driver.simple.width import RoadWidth, measure_width
 
 SURFACE_RATE = 0.2      # how fast the kept road color follows the view's sample (about 5 frames)
@@ -33,13 +33,15 @@ SURFACE_SWITCH_FRAMES = 13   # a far sample this many frames in a row (about 1 s
 
 
 class PathFinder:
+    """Runs the three stages on each frame, and keeps what lasts from one frame to the next: the path,
+    an island's tip, the road's width and its color."""
+
     def __init__(self, params: Params, sp: SimpleParams):
         self.params, self.sp = params, sp
         self.memory = PathMemory(sp, params)
         self.tips = TipMemory(params)                 # an island's tip ahead (with uturn_cue)
         self.width = RoadWidth(sp)
         self.last_points = Points.empty()
-        self.last_estimates = (np.zeros((0, 2)), np.zeros(0))
         self.surface: Optional[np.ndarray] = None    # the road color, kept between frames
         self._surface_misses = 0                      # frames in a row whose sample was far from it
 
@@ -66,7 +68,16 @@ class PathFinder:
              way_cm: Optional[float] = None) -> Optional[Path]:
         """This frame's path, after the memory moved by `ran` (the command that moved the car
         since the last frame) for dt seconds; yaw_deg and way_cm: how far the car turned and drove, when measured;
-        lines: this view's lines, when they are known already (driver/mat.py)."""
+        turning: the car is in a turn, where a dash may point any way; lines: this view's lines, when they
+        are known already (driver/mat.py).
+
+            the remembered path and tip move as the car did
+            this frame's points on the road's lines; the remembered path tells the left from the right (find_points)
+            an island's tip among them goes to the tips' memory
+            the width between the two edges, where both show: it counts from the next frame on
+            the path: walked along the road through these points and the remembered path (walk_path)
+            the memory keeps it where this frame saw it
+        """
         sp = self.sp_now()                      # this frame works with the width kept so far
         self.memory.advance(ran, dt, yaw_deg, way_cm)
         self.tips.advance(ran, dt, yaw_deg, way_cm)
@@ -75,7 +86,6 @@ class PathFinder:
         self.last_points = points
         self.tips.see(points.tips)
         self.width.update(measure_width(points, sp))                          # counts from the next frame
-        self.last_estimates = center_estimates(points, sp)
         cxy, cweight, _ = self.memory.carried()
         path = walk_path(points, cxy, cweight, sp)
         self.memory.store(path)

@@ -55,12 +55,15 @@ class Board:
     """One traced board: how far every place is from its nearest line, and which way that is."""
 
     def __init__(self, name: str, track: Optional[Track] = None):
+        """Draw the track's lines, dashes and marks, and make the field of the distance to them (cm, at most
+        FAR_CM) with its slopes; also the center line's points, places (cm) and headings (rad)."""
         self.name, self.track = name, track if track is not None else load_track(name)
         t = self.track
         w, h = t.sheet_cm
         img = np.full((int((h + 2 * PAD_CM) / RES_CM), int((w + 2 * PAD_CM) / RES_CM)), 255, np.uint8)
 
         def draw(points, closed: bool) -> None:
+            """Draw a line given in the board's cm into the picture, one pixel thick."""
             px = np.round((np.asarray(points, float) + PAD_CM) / RES_CM * 16).astype(np.int32).reshape(-1, 1, 2)
             cv2.polylines(img, [px], closed, 0, 1, cv2.LINE_8, 4)
 
@@ -115,6 +118,8 @@ class LineView:
     weight). Only those on the board: the floor has lines of its own, and they are on no map."""
 
     def __init__(self, eye: BirdsEye):
+        """Work out once, for this view, each row's distance ahead (cm), how dark a line must be there, and
+        which part of the picture is looked at."""
         self.eye = eye
         rows = eye.valid.shape[0]
         self.ahead = eye.near_cm + (rows - np.arange(rows)) / eye.px_per_cm
@@ -126,6 +131,12 @@ class LineView:
         self._light: Optional[float] = None         # how bright the white board is
 
     def _on_board(self, around: np.ndarray, near: np.ndarray) -> np.ndarray:
+        """Which line points lie on the board, by the color around each (BGR); near marks those close ahead.
+
+            most of the near points have pink around them: the pink ones are on the board
+            else a white board: the points about as bright as it
+            its brightness is remembered from the near points and fades slowly, for frames that show little
+        """
         color = around.astype(np.float32)
         total = np.maximum(color.sum(1), 1.0)
         pink = (color[:, 2] - color[:, 1]) / total > PINK
@@ -138,7 +149,13 @@ class LineView:
         return total > WHITE * (self._light or float(total.max()))
 
     def points(self, bev: np.ndarray) -> Tuple[Optional[np.ndarray], bool]:
-        """(the points or None, whether the board is a pink one)."""
+        """(the points or None, whether the board is a pink one).
+
+            a line pixel is darker than all around it by a share of the floor's brightness
+            keep those on the board; fewer than LEAST: None
+            weigh each less the farther it is
+            more than POINTS: draw POINTS of them by weight, then all count alike
+        """
         around = cv2.morphologyEx(bev, cv2.MORPH_CLOSE, self._around)
         grey = cv2.cvtColor(bev, cv2.COLOR_BGR2GRAY)
         deep = cv2.subtract(cv2.cvtColor(around, cv2.COLOR_BGR2GRAY), grey)
@@ -164,11 +181,23 @@ def _fit(board: Board, pts: np.ndarray, start: np.ndarray, expected: np.ndarray,
          steps: int = 7, soft: float = SOFT_CM) -> Tuple[np.ndarray, float, float]:
     """The place (x, y, heading, and how the view is tilted) near start that lays the points on the board's lines and
     stays near the expected one: (the place, its cost, the share of the points on a line). The tilt is there because
-    the mats do not lie flat: what is z ahead shows at z / (1 + tilt z), up to 0.007 per cm."""
+    the mats do not lie flat: what is z ahead shows at z / (1 + tilt z), up to 0.007 per cm.
+
+    spread: how far from expected the place (cm, cm, rad, tilt) may well be; soft: a point farther than about
+    this from every line (cm) counts little.
+
+        repeat up to steps times (Gauss-Newton):
+            lay the points on the board at the place
+            weigh each less the farther it is from a line (more leniently in the first two steps)
+            solve for the step that brings them to the lines and stays near the expected place
+            limit the step; stop when it is very small
+        cost = the points' distances to the lines + the move away from the expected place
+    """
     p, worth = np.array(start, float), 1.0 / np.asarray(spread) ** 2
     weight, every = pts[:, 2], LINES_WORTH / (float(pts[:, 2].sum()) * LINE_SD_CM ** 2)
 
     def laid(p):
+        """The points laid on the board as seen from p: the field there, and what the slopes need."""
         g = 1.0 + p[3] * pts[:, 1]
         right, ahead = scale * pts[:, 0] / g, scale * pts[:, 1] / g
         c, s = math.cos(p[2]), math.sin(p[2])
@@ -196,7 +225,14 @@ def _fit(board: Board, pts: np.ndarray, start: np.ndarray, expected: np.ndarray,
 def find(board: Board, pts: np.ndarray, scale: float = SCALE, near: Optional[Tuple[float, float]] = None,
          most: int = 6) -> List[Tuple[np.ndarray, float]]:
     """The places on the board that one picture may be from, the likeliest first (near: within 70 cm of there), each
-    with the share of the picture's points that lie on lines there."""
+    with the share of the picture's points that lie on lines there.
+
+        guesses: along the center line, at several places across the road and headings
+        cost of each: the mean squared distance (at most 2 cm) of a third of the points to the lines
+        keep the cheapest ones that differ from each other, twice as many as asked for
+        fit each to all the points
+        by the fit's cost, drop those that ended at the same place, and return the first `most`
+    """
     guesses = []
     for i in range(0, len(board.points), 2):
         (x, y), h = board.points[i], board.headings[i]
@@ -238,23 +274,28 @@ class LapTimes:
     place: a car is stopped at the end of its last lap, and often a little short of it."""
 
     def __init__(self, way: float, t: float, length: float, early: float = 10.0):
+        """Laps that begin at time t (s) at this way; length and early are in way's units (cm, or degrees of
+        turning)."""
         self.length, self.early, self.begun = length, early, way
         self.times = [t]                    # when it began, and at every lap's end
         self._last = (t, way)
 
     def copy(self) -> "LapTimes":
+        """A copy with its own list of times."""
         out = copy.copy(self)
         out.times = list(self.times)
         return out
 
     def drive(self, t: float, way: float) -> None:
-        """At t the car has come so far along the road (cm)."""
+        """At t the car has come so far along the road (cm). A lap's end between two calls gets its time by
+        the share of the way between them."""
         (t0, way0), self._last = self._last, (t, way)
         while way >= self._end():
             share = (self._end() - way0) / max(way - way0, 1e-9)
             self.times.append(t0 + min(max(share, 0.0), 1.0) * (t - t0))
 
     def _end(self) -> float:
+        """The way at which the lap now driven counts."""
         return self.begun + len(self.times) * self.length - self.early
 
     def took(self) -> List[float]:
@@ -271,6 +312,7 @@ class Follower:
     LOST_FRAMES = 20        # so many bad frames in a row and it is not there any more
 
     def __init__(self, board: Board, place: np.ndarray, t: float = 0.0, fit: float = 0.8, scale: float = SCALE):
+        """A guess at place (x, y in cm, heading in rad, tilt), standing still, with its laps beginning at t."""
         self.board, self.scale = board, scale
         self.p = np.array(place, float)
         self.v = np.zeros(3)                # forward, to the right (cm/s), turning (rad/s)
@@ -282,9 +324,11 @@ class Follower:
 
     @property
     def lost(self) -> bool:
+        """More than LOST_FRAMES bad frames in a row."""
         return self.bad > self.LOST_FRAMES
 
     def copy(self) -> "Follower":
+        """A copy with its own place and lap times; the board is shared."""
         out = copy.copy(self)
         out.p, out.laps = self.p.copy(), self.laps.copy()
         return out
@@ -304,7 +348,16 @@ class Follower:
     def step(self, pts: Optional[np.ndarray], t: float, turned: Optional[float], gone: Optional[float] = None) -> None:
         """The next frame, taken at t; turned: rad to the right since the last one, and gone: cm ahead, as the driver
         measured them (None: not measured). Without gone a car that drives off along a straight seems to stand: one
-        dash looks like the next."""
+        dash looks like the next.
+
+            predict the place from turned and gone, or from the speed it had where not measured
+            no lines in the picture: take the prediction, one more bad frame
+            else:
+                fit the lines near the prediction, more freely after bad frames or a long gap
+                not convincing: fit also from a little ahead, behind and to each side; take a clearly cheaper one
+                update the speed by the move; a low share of points on lines is a bad frame
+            update the fit's running mean, the way along the road and the laps
+        """
         dt, self.t = min(max(t - self.t, 0.005), 0.4), t
         self.frames += 1
         p, v = self.p, self.v
@@ -338,6 +391,7 @@ class Follower:
 
     @property
     def place(self) -> Place:
+        """The guess's place as a Place."""
         return Place(float(self.p[0]), float(self.p[1]), float(self.p[2]), self.s, self.fit)
 
 
@@ -358,15 +412,18 @@ class Placer:
         self.reset()
 
     def set_view(self, eye: BirdsEye) -> None:
+        """Read the lines from pictures of this calibration from now on."""
         self.view = LineView(eye)
 
     def reset(self) -> None:
+        """Forget every guess and where the car was."""
         self.guesses: List[Follower] = []
         self.was: Optional[Follower] = None         # as it was when it was last sure of its place
         self._searched, self._searches = -math.inf, 0
 
     @property
     def best(self) -> Optional[Follower]:
+        """The guess whose lines fit best, None with none."""
         return max(self.guesses, key=lambda g: g.fit, default=None)
 
     @property
@@ -379,7 +436,12 @@ class Placer:
     def feed(self, t: float, bev: np.ndarray, turned: Optional[float], gone: Optional[float] = None,
              driving: bool = True) -> Optional[Follower]:
         """The next frame, taken at t; turned, gone: rad to the right and cm ahead since the last one fed (None: not
-        measured); driving: the car was told to drive. Returns the best guess, None with none."""
+        measured); driving: the car was told to drive. Returns the best guess, None with none.
+
+            move every guess to this frame, and keep the good ones
+            sure of the place: remember it
+            else, the picture shows lines and no guess fits: search, at most every AGAIN_S, and choose again
+        """
         pts, pink = self.view.points(bev)
         for g in self.guesses:
             g.step(pts, t, turned, gone)
@@ -394,6 +456,7 @@ class Placer:
 
     @property
     def _fits(self) -> bool:
+        """The best guess fits well enough not to search."""
         return self.best is not None and self.best.fit >= self.SURE_FIT
 
     def _choose(self) -> None:
@@ -405,6 +468,7 @@ class Placer:
         self.guesses = kept
 
     def _same(self, a: Follower, b: Follower) -> bool:
+        """Two guesses on one board within SAME_CM and SAME_RAD."""
         turn = (a.p[2] - b.p[2] + math.pi) % (2 * math.pi) - math.pi
         return (a.board is b.board and math.hypot(*(a.p[:2] - b.p[:2])) < self.SAME_CM and abs(turn) < self.SAME_RAD)
 

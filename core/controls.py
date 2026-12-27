@@ -46,10 +46,12 @@ CSV_COLUMNS = ("time", "frame", "wheel", "speed", "center_offset")
 
 
 def _clamp(value: float, low: float, high: float) -> float:
+    """value limited to low..high."""
     return max(low, min(high, value))
 
 
 def _require_finite(name: str, value: float) -> None:
+    """ValueError naming the value when it is NaN or infinite."""
     if not math.isfinite(value):
         raise ValueError(f"{name} must be a real number, got {value!r}")
 
@@ -62,6 +64,7 @@ class Command:
     speed: float = SPEED_MIN
 
     def __post_init__(self) -> None:
+        """Refuse NaN and infinity, then clamp the wheel to 0..100 and the speed to -REVERSE_MAX_PCT..100."""
         _require_finite("wheel", self.wheel)
         _require_finite("speed", self.speed)
         object.__setattr__(self, "wheel", _clamp(self.wheel, WHEEL_MIN, WHEEL_MAX))
@@ -105,8 +108,8 @@ STEERING_BYTE_CENTER = 0x75  # byte sent for wheel = 50: where the wheels point 
                              # the car turned right by itself (2026-12-16, car_20261216_181023 and
                              # _174821: the driver held the wheel near 37-44 to go straight). The
                              # full locks (19 deg at 0xC0, 13.9 at 0x40, 2026-12-15) gave 0x76 (the
-                             # same 0.257 deg per byte on both sides); trimming with [ ] on the mat
-                             # (2026-12-16, by eye on video) went straight at 0x75: not yet certain
+                             # same 0.257 deg per byte on both sides); moved a byte at a time on the
+                             # mat (2026-12-16, by eye on video) it went straight at 0x75
 STEERING_BYTE_RIGHT = 0xC0   # byte sent for wheel = 100
 STEERING_REVERSED = False    # set True if the car turns the wrong way
 # The car does not hear small moves around 0x80, the middle of its own remote control: every byte from 0x7B to
@@ -121,8 +124,7 @@ STEERING_ANSWER = ((0x40, 0x40), (122.3, 122.3), (134.3, 122.8), (135.8, 125.1),
 STEERING_SKIP_DEAD = True    # send the byte that turns the car as the wheel says (False: the wheel's own byte)
 THROTTLE_STOP_BYTE = 0x80    # byte sent for speed = 0
 SPEED_MAX_BYTE = 0xFF        # byte sent for speed = 100: the car's full throttle (raised from 0xA0 on
-                             # 2026-12-15; every % is faster now: the speed and turn-rate tables in
-                             # core/car_specs.py were measured at 0xA0 and need measuring again)
+                             # 2026-12-15; the speeds in core/car_specs.py are given for this top)
 SPEED_FLOOR_BYTE = 0x88      # the smallest positive speed: the least throttle that starts the car
                              # (measured 2026-12-13 from a standstill: on the floor it started at
                              # 0x85 and 0x88 in two runs, not at 0x86 in one; on the mat 0x84 stood
@@ -138,6 +140,7 @@ CHECKSUM_INPUT_OFFSETS = (9, 10, 11)  # checksum = XOR of these bytes
 
 
 def _to_byte(value: float) -> int:
+    """The nearest whole number in 0..255."""
     return int(_clamp(round(value), 0, 255))
 
 

@@ -78,6 +78,10 @@ class Race:
     def __init__(self, track: Track, sim: Optional[SimParams] = None, params: Optional[Params] = None,
                  seed: int = 0, mode: str = "headless",
                  control: Optional[Callable[[DriveResult], Union[Command, ManualCommand]]] = None):
+        """A car at the start line of the track, with its camera and driver. sim and params default to the
+        track's own settings and Params(). mode says what follows an exit that lasts too long: "headless"
+        ends the race, "marshal" puts the car back. control: given the driver's result, returns the command
+        that drives the car instead (manual driving); the driver is told what ran."""
         if mode not in ("headless", "marshal"):
             raise ValueError(f"mode must be 'headless' or 'marshal', got {mode!r}")
         self.track = track
@@ -163,6 +167,7 @@ class Race:
             self.laps = done
 
     def _is_off_track(self) -> bool:
+        """Whether any point of the car's footprint is beyond the outer side of the road's line."""
         for corner in self.car.footprint():
             i, _, lat = self._locate(corner, self._hint)
             if abs(lat) > self.track.edge_cm(i, lat) + self.track.line_cm / 2:
@@ -178,7 +183,17 @@ class Race:
         self.driver.forget_motion(Command.stop())
 
     def _judge(self, off: bool, now: float) -> bool:
-        """Count exits and apply the time limit; True if the car was put back."""
+        """Count exits and apply the time limit; True if the car was put back. off: the car is off the road in
+        this frame; now: the race time (s).
+
+            off the road:
+                no exit running: count a new one and remember where on the road it began
+            on the road with an exit running:
+                end the exit after back_on_road_s of frames in a row
+            an exit running for return_limit_s:
+                headless: the car is stuck (the race ends)
+                marshal: put the car back and end the exit
+        """
         sim = self.sim
         if off:
             self.off_track_count += 1
@@ -207,6 +222,7 @@ class Race:
 
     @property
     def finished(self) -> bool:
+        """The race time is up, the car is stuck, or it has done the laps run() was asked to stop after."""
         if self.index >= round(self.sim.race_seconds * self.sim.fps):
             return True
         if self.stuck:
@@ -219,7 +235,16 @@ class Race:
         self.car.state.heading += math.radians(angle_deg)
 
     def step(self) -> StepInfo:
-        """One frame of the race."""
+        """One frame of the race, in the order of the real delays between camera, driver and car.
+
+            take a picture of the car where it is now
+            the driver gets the picture from video_delay_frames ago
+            driver.step gives a command; control, when given, replaces it, and the driver is told
+            the command waits command_delay_frames; the one that is due moves the car by one frame
+            on the road: update progress and laps (nothing is gained in the frame it comes back)
+            off the road: follow the car along the road beside it
+            count the exit; the marshal may put the car back
+        """
         dt = 1.0 / self.sim.fps
         t = self.index / self.sim.fps
         self._frames.append(self.camera.render(self.car.state, t))
@@ -262,6 +287,7 @@ class Race:
         return self.result()
 
     def result(self) -> RaceResult:
+        """The race so far: laps, exits and score, and each lane confidence's share of the frames."""
         frames = max(self.index, 1)
         shares = {c.name: self._confidence[c] / frames for c in Confidence}
         return RaceResult(

@@ -48,6 +48,7 @@ class PushResult:
 
 
 def push_scenarios() -> List[PushScenario]:
+    """Every track with every push time and angle."""
     return [PushScenario(t, s, a) for t in TRACKS for s in TIMES_S for a in ANGLES_DEG]
 
 
@@ -71,11 +72,13 @@ def run_push(params: Params, sc: PushScenario, after_s: float = AFTER_S,
 
 
 def _one(task) -> PushResult:
+    """run_push for a process pool: its arguments as one tuple."""
     params, sc = task
     return run_push(params, sc)
 
 
 def run_pushes(params: Params, scenarios: List[PushScenario], workers: int) -> List[PushResult]:
+    """The result of each push, in order; in parallel processes when workers > 1."""
     tasks = [(params, sc) for sc in scenarios]
     if workers > 1:
         with ProcessPoolExecutor(workers) as pool:
@@ -102,6 +105,7 @@ def markdown(results: List[PushResult]) -> str:
 
 
 def main(argv=None) -> int:
+    """The command line: run all the pushes and print the table (2: bad arguments)."""
     ap = argparse.ArgumentParser(description="How often the driver gets back on the road after a push.")
     ap.add_argument("--params", help="driver parameters (JSON); default: the built-in ones")
     ap.add_argument("--workers", type=int, default=MAX_WORKERS, help=f"parallel races (1-{MAX_WORKERS})")

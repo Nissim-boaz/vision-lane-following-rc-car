@@ -34,6 +34,8 @@ ROAD_AHEAD_CM = 26.0        # the overlay draws the road up to this far along it
 
 @dataclass
 class DriveResult:
+    """What one frame gave: the command, the lane behind it, and what the overlay and the recording show of it."""
+
     command: Command
     center_image: np.ndarray        # (N, 2) lane center in the input frame's pixels, as drawn: on the dashes seen
     center_offset: Optional[float]  # for the CSV; None when the lane is lost
@@ -52,7 +54,12 @@ class DriveResult:
 
 
 class Driver:
+    """The whole driver for one camera: the lane finder and the controller, and what its Params switch on besides them:
+    the path along the road (along_path), the car's yaw from its camera (turn_by_angle), its measured speed and the
+    throttle that keeps it (speed_hold), and the mat's own color (mat_color)."""
+
     def __init__(self, params: Params, camera: Optional[str] = None):
+        """camera names one of the calibrations in params (None: the default one)."""
         self.params = params
         calibration = params.calibration(camera)
         self.birdseye = BirdsEye(params, calibration)
@@ -132,7 +139,20 @@ class Driver:
 
     def step(self, frame: np.ndarray, t: float, draw: bool = True) -> DriveResult:
         """Process one BGR frame of any size, taken at time t (seconds). draw=False leaves out where the overlay
-        draws the road: the real car's window adds that (drawn) after the command went out."""
+        draws the road: the real car's window adds that (drawn) after the command went out.
+
+            how far the car turned since the last frame, by its camera (turn_by_angle)
+            the bird's-eye view, and the lines in it, only those on the mat (mat_color)
+            how far the car drove since the last frame, under the command that really ran (speed_hold)
+            the path along the road, its memory moved by that turn and that way (along_path)
+            the lane, row by row, and into it:
+                what the path knows better (_with_path)
+                where a full lock begun now would end (_with_lock_ends); early in a left lock, where this one ends
+                an island's tip ahead (uturn_cue)
+            the controller's command for that lane
+            its throttle, moved so that the car drives as fast as the command means (speed_hold)
+            the full lock to the tip's side has begun: the tip is forgotten
+        """
         h, w = frame.shape[:2]
         small = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT), interpolation=cv2.INTER_AREA)
         yaw = None
@@ -162,6 +182,7 @@ class Driver:
             if self.params.path_lock and not self.controller.in_corner:
                 lane = self._with_lock_ends(lane, path)
             elif self.controller.may_open:
+                # early in a left lock: where it ends if it goes on (Controller._opened may straighten the wheels)
                 width = lane.road_width_cm or self.path_finder.width.value
                 middle = onto_middle(path, self.path_finder.last_points, width)
                 lane = replace(lane, left_lock_end_cm=turn_end(path if middle is None else middle, -1,
@@ -203,7 +224,15 @@ class Driver:
         one edge there is no left lock either: simulated on real_board, in a wide right bend with only its outer
         line in view, the path left the road to the left across that line, and the car locked left and left the
         board. At the 27 left locks begun by the path in 11 drives (2026-12-24/25) the lane's steering point lay
-        within 1.4 cm of the path."""
+        within 1.4 cm of the path.
+
+            without path_wait: the left lock's end by the path as it is, and nothing to the right
+            beside: the lane's steering point lies more than half a road from the path
+            beside, and the lane is seen well (the dashes at least): no answer to either side
+            middle: the path moved onto the road's middle, None when the frame does not show it
+            to the left: by the middle, else by the path as it is; no answer when beside
+            to the right: by the middle alone
+        """
         p = self.params
         lag_cm = STEER_LAG_S * max(0.0, self.controller.soon_cm_s())
         if not p.path_wait:
@@ -224,7 +253,15 @@ class Driver:
         In a corner turn or the turn memory (the state at this frame's start), with lines seen
         on the path, also the center line, the steering point and the heading: the car looks at
         the road from the side, and the road runs across the view (run 132636: 58% of the time
-        at full lock). Where the rows found nothing there, the lane counts as one edge."""
+        at full lock). Where the rows found nothing there, the lane counts as one edge.
+
+            fewer than two points of the path lie ahead of the camera: the lane as it is
+            turning with lines seen on the path, or just out of a turn with the road read on the wrong side (_just_out):
+                no lane: it is one edge from here on
+                the steering point, the heading there and the center line are the path's
+                just out, with path_seeds_lane: the lane finder starts its next frame from the path
+            there is a steering point (the lane's or the path's): the far point is the path's, some way beyond it
+        """
         p = self.params
         ahead = path.xy[path.xy[:, 1] > 0]
         if len(ahead) < 2:

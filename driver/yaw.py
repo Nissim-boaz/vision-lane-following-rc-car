@@ -93,10 +93,12 @@ class CameraYaw:
     lock's frames dropped 33 of 46,569 good matches (the controller fills them in); at 0.05, frames
     of the car being lifted by hand (run 202324, 38.0-38.6 s) added up to 39 deg to its lock.
     max_deg_s 250: real rates reach 100-120 deg/s at 15 % and 140-175 deg/s in reverse at full lock;
-    the commands of a corner turn are at most ~25 deg/s."""
+    the commands of a corner turn are at most ~25 deg/s (at that day's speeds; since then a U-turn of
+    step 15 turned at 130, see uturn_done_one_edge_then_deg in driver/params.py)."""
 
     def __init__(self, calibration: Calibration, deg_px: float = 0.2, min_response: float = 0.2,
                  max_deg_s: float = 250.0, max_gap_s: float = 2.0):
+        """The maps from this camera's frame to the band above its horizon are worked out once, here."""
         K, dist, horizon = camera_model(calibration)
         self.deg_px, self.min_response, self.max_deg_s = deg_px, min_response, max_deg_s
         self.max_gap_s = max_gap_s
@@ -112,7 +114,14 @@ class CameraYaw:
         self._prev = None
 
     def update(self, frame: np.ndarray, dt: Optional[float] = None) -> Optional[float]:
-        """The yaw in degrees since the previous frame (BGR or gray, 640x360), dt seconds ago."""
+        """The yaw in degrees since the previous frame (BGR or gray, 640x360), dt seconds ago.
+
+            cut the band above the horizon out of the frame, and take the slow changes of light out of it
+            no frame before this one, or a longer gap than max_gap_s: None
+            find how far the band slid sideways since the last frame, and how well the two match
+            too weak a match (min_response), or a turn faster than max_deg_s: None
+            else: that slide in degrees
+        """
         gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         band = cv2.remap(gray, self.map_x, self.map_y, cv2.INTER_LINEAR,
                          borderMode=cv2.BORDER_REPLICATE).astype(np.float32)

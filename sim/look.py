@@ -85,6 +85,7 @@ class Hover:
         self._values: Dict[Hashable, float] = {}
 
     def update(self, target: Optional[Hashable], dt: float) -> None:
+        """Move on by dt seconds; target is the key under the mouse (None: none)."""
         step = dt / self.duration
         for key in list(self._values):
             if key != target:
@@ -95,9 +96,11 @@ class Hover:
             self._values[target] = min(1.0, self._values.get(target, 0.0) + step)
 
     def value(self, key: Hashable) -> float:
+        """How far the key's hover is, 0 to 1."""
         return self._values.get(key, 0.0)
 
     def any(self) -> float:
+        """The largest hover of all keys."""
         return max(self._values.values(), default=0.0)
 
     def reset(self) -> None:
