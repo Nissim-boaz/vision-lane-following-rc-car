@@ -77,7 +77,7 @@ The faults are not spread evenly. Step 13 never left the road on 32 of these boa
 
 ## Tests
 
-2102 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
+2108 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
 
 ## What is open
 

@@ -149,3 +149,31 @@ def test_a_taken_port_gives_another_one(phone):
     taken = phone._server.server_address[1]
     with Phone(port=taken, host="127.0.0.1") as other:
         assert other._server.server_address[1] != taken
+
+
+@pytest.mark.parametrize("own, leads_out, address", [
+    (["192.168.1.7"], "192.168.1.7", "192.168.1.7"),                       # WiFi at home
+    (["172.16.11.2", "192.168.137.1"], "172.16.11.2", "192.168.137.1"),    # the car's WiFi and the computer's hotspot
+    (["172.16.11.2", "172.20.10.4"], "172.20.10.4", "172.20.10.4"),        # the car's WiFi and a phone on a cable
+    (["172.16.11.2"], "172.16.11.2", None),                                # only the car's WiFi, which takes one device
+    ([], None, None)])
+def test_the_address_is_one_that_the_phone_can_reach(monkeypatch, own, leads_out, address):
+    class Socket:
+        __init__ = lambda self, *a: None
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *exc: None
+        getsockname = lambda self: (leads_out, 1)
+
+        def connect(self, target):
+            if leads_out is None:
+                raise OSError("no network")
+
+    monkeypatch.setattr(phone_module.socket, "getaddrinfo", lambda *a: [(0, 0, 0, "", (ip, 0)) for ip in own])
+    monkeypatch.setattr(phone_module.socket, "socket", Socket)
+    assert phone_module.phone_address() == address
+
+
+def test_without_a_network_for_the_phone_the_window_says_what_to_do(phone, monkeypatch):
+    monkeypatch.setattr(phone_module, "phone_address", lambda: None)
+    assert phone.url is None
+    run_window(Session(sim=FAST), size=(1280, 720), max_frames=2, phone=phone)

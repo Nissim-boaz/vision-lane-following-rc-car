@@ -167,7 +167,11 @@ press `C`.
 python simulate.py --phone                   # also with --car or --track
 ```
 
-1. Connect the phone to the same WiFi as the computer. For the real car that is the car's WiFi.
+1. Bring the phone and the computer to one network.
+   - **The simulator:** the same WiFi.
+   - **The real car:** its WiFi takes one device only, and that is the computer. So connect the computer to the car, turn on
+     `Mobile hotspot` in the settings of Windows, and connect the phone to that. If Windows refuses, connect the phone with a cable and
+     turn on its USB tethering.
 2. Scan the code in the corner of the window, or type the address under it. It ends with a number that is new each time, so only
    someone who sees the window can drive.
 3. Choose a track, or **LIVE**, on the computer. From there on the phone can do the rest.
@@ -182,8 +186,9 @@ python simulate.py --phone                   # also with --car or --track
 The keyboard works at the same time. When the phone loses the connection the page says so, and the car **drives on**: it is the computer
 that drives it. Keep someone near the keyboard.
 
-If the page does not open: Windows asks once whether Python may use the network, so allow it, for public networks too. On a car's
-WiFi without internet, turn off the phone's mobile data. Some WiFi networks do not let two devices talk to each other; there the page cannot work.
+If the page does not open: Windows asks once whether Python may use the network, so allow it, for public networks too. A network
+without internet can make the phone use its mobile data instead: turn that off. Some public WiFi networks do not let two devices talk to
+each other; there the hotspot helps too.
 
 ## Settings files
 

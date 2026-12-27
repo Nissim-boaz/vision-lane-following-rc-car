@@ -3,11 +3,12 @@ A page for the phone: the live picture, the laps, and START and STOP.
 
     python simulate.py --phone            # then scan the code in the window's corner
 
-The program serves the page itself, with Python's own web server. The phone has to be on the same WiFi as the computer.
+The program serves the page itself, with Python's own web server. The phone has to be on a network with
+the computer. The car's WiFi takes one device only, so with the real car that is the computer's own hotspot, or a cable.
 The page only presses the window's keys: the window's loop calls Phone.update once a frame, and that is where a button is
 carried out, so the car obeys the phone exactly as it obeys the keyboard, with the same safety rules.
 
-The address ends with a number that is new each time, so that nobody else on the WiFi drives the car by chance.
+The address ends with a number that is new each time, so that nobody else on the network drives the car by chance.
 """
 
 from __future__ import annotations
@@ -30,28 +31,28 @@ from sim.session import Action
 
 PAGE = Path(__file__).with_name("phone.html")
 PORT = 8000
+HOTSPOT_IP = "192.168.137.1"         # what Windows calls itself on its mobile hotspot
 BUTTONS = ("start", "stop", "restart", "record")
 PICTURE_SIZE = (640, 360)
-PICTURE_FPS = 8.0           # the pictures share the WiFi with the car's own video, so they are few and small
+PICTURE_FPS = 8.0           # the pictures share the WiFi card with the car's own video, so they are few and small
 JPEG_QUALITY = 55
 SEEN_S = 10.0               # a phone that asked for something this recently is connected
 TAP_LIVES_S = 1.0           # a tap that waited longer (the window was busy) is dropped: the car must not start late
 
 
-def local_address() -> str:
-    """This computer's address on the car's WiFi, else on the network that leads out, else its own name for itself.
-    Connecting a UDP socket sends nothing; it only asks which network card would be used."""
-    found = "127.0.0.1"
-    for target in ("8.8.8.8", CAR_IP):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            try:
-                s.connect((target, 9))
-                address = s.getsockname()[0]
-            except OSError:                         # no network leads there
-                continue
-        if target != CAR_IP or address.rsplit(".", 1)[0] == CAR_IP.rsplit(".", 1)[0]:
-            found = address
-    return found
+def phone_address() -> Optional[str]:
+    """This computer's address for the phone: on the computer's own hotspot when that is on, else on the network that leads out
+    (WiFi at home, or the phone's cable). None when there is only the car's WiFi, which takes one device and has no room for the phone."""
+    own = {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    if HOTSPOT_IP in own:
+        return HOTSPOT_IP
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("8.8.8.8", 9))               # sends nothing: it only asks which network card would be used
+            address = s.getsockname()[0]
+        except OSError:                             # no network leads out
+            return None
+    return None if address.rsplit(".", 1)[0] == CAR_IP.rsplit(".", 1)[0] else address
 
 
 def press(session, button: str) -> None:
@@ -122,7 +123,7 @@ class Phone:
         self._seen = -SEEN_S
         self._picture_lock = threading.Lock()
         self._picture: Tuple[float, Optional[bytes]] = (0.0, None)      # when it was made, and the JPEG
-        self._address, self._address_t = "", -SEEN_S
+        self._address, self._address_t = None, -SEEN_S
         try:
             self._server = _Server((host, port), _Handler)
         except OSError:
@@ -144,10 +145,13 @@ class Phone:
     # --- for the window's loop ------------------------------------------------------
 
     @property
-    def url(self) -> str:
-        """The page's address. Looked up again now and then: the computer may have moved to the car's WiFi."""
+    def url(self) -> Optional[str]:
+        """The page's address, None when no phone can reach it. Looked up again now and then: the computer moves to the car's WiFi,
+        and its hotspot goes on and off."""
         if time.monotonic() - self._address_t > 2.0:
-            self._address, self._address_t = local_address(), time.monotonic()
+            self._address, self._address_t = phone_address(), time.monotonic()
+        if self._address is None:
+            return None
         return f"http://{self._address}:{self._server.server_address[1]}/{self.code}"
 
     @property

@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     ap.add_argument("--record", action="store_true", help="save original video, overlay video and CSV")
     ap.add_argument("--out-dir", default="output", help="where recordings go (default: output)")
     ap.add_argument("--phone", action="store_true",
-                    help="also serve a page for a phone on the same WiFi: the picture, the laps, START and STOP")
+                    help="also serve a page for a phone on the same network: the picture, the laps, START and STOP")
     args = ap.parse_args(argv)
 
     if args.car and (args.track is not None or args.seed is not None or args.sim_params is not None):
@@ -85,7 +85,7 @@ def main(argv=None) -> int:
         return _open(args, params, sim, seed)
     from sim.phone import Phone
     with Phone() as phone:
-        print(f"On the phone, on the same WiFi: {phone.url}")
+        print(f"On the phone: {phone.url or 'turn on Mobile hotspot in Windows, and connect the phone to it'}")
         return _open(args, params, sim, seed, phone)
 
 

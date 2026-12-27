@@ -631,21 +631,22 @@ def render(screen: pygame.Surface, session: Session, layout: Layout) -> None:
 
 
 @lru_cache(maxsize=1)
-def _invitation(url: str, height: int) -> pygame.Surface:
-    """The panel that brings a phone to the page: a code to scan, and the address to type."""
+def _invitation(url: Optional[str], height: int) -> pygame.Surface:
+    """The panel that brings a phone to the page: a code to scan, and the address to type. url None: how to get a network."""
     u = height / 720
     pygame.font.init()
-    code = cv2.copyMakeBorder(cv2.QRCodeEncoder.create().encode(url), 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=255)
-    cell = max(2, round(150 * u / len(code)))                    # whole pixels, so that a phone reads it
-    code = cv2.resize(code, None, fx=cell, fy=cell, interpolation=cv2.INTER_NEAREST)
+    lead = ("on the same network, scan or type", url.removeprefix("http://")) if url else ("turn on this computer's", "Mobile hotspot")
+    code = np.zeros((0, 0), np.uint8) if url is None else cv2.copyMakeBorder(cv2.QRCodeEncoder.create().encode(url), 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=255)
+    cell = max(2, round(150 * u / max(1, len(code))))            # whole pixels, so that a phone reads it
+    code = code.repeat(cell, axis=0).repeat(cell, axis=1)
     side, m = len(code), round(12 * u)
     lines = [pygame.font.SysFont(FONTS, round(size * u), bold=bold).render(text, True, color) for text, size, bold, color in (
-        ("Drive from your phone", 18, True, WHITE), ("on the same WiFi, scan or type", 14, False, MUTED),
-        (url.removeprefix("http://"), 15, True, LANE))]
+        ("Drive from your phone", 18, True, WHITE), (lead[0], 14, False, MUTED), (lead[1], 15, True, LANE))]
     width = max(side, *(line.get_width() for line in lines)) + 2 * m
     panel = pygame.Surface((width, side + sum(line.get_height() for line in lines) + 3 * m), pygame.SRCALPHA)
     round_rect(panel, PANEL, panel.get_rect(), round(10 * u))
-    panel.blit(_to_surface(cv2.cvtColor(code, cv2.COLOR_GRAY2BGR)), ((width - side) // 2, m))
+    if url:
+        panel.blit(_to_surface(cv2.cvtColor(code, cv2.COLOR_GRAY2BGR)), ((width - side) // 2, m))
     y = side + 2 * m
     for line in lines:
         panel.blit(line, ((width - line.get_width()) // 2, y))
