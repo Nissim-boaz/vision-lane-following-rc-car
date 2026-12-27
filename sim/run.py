@@ -1,11 +1,12 @@
 """
 Run one simulated race without a window and print how it went.
 
-    python -m sim.run --track dark_mat
+    python -m sim.run --track real_mat
     python -m sim.run --track random:7 --record          # also save videos + CSV in output/
     python -m sim.run --track white_board --params my_params.json --seconds 30
 
-Tracks: dark_mat, white_board, oval, wide_oval, random:<number>, long:<number>.
+Tracks: real_mat (the default), real_mat2, real_board, real_board2, dark_mat, white_board, oval, wide_oval,
+random:<number>, board:<number>, narrow:<number>, long:<number>, and the saved ones by name.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ def main(argv=None) -> int:
         print one line
     """
     ap = argparse.ArgumentParser(description="Run one simulated race (no window).")
-    ap.add_argument("--track", default="dark_mat", help=TRACK_NAMES)
+    ap.add_argument("--track", default="real_mat", help=f"{TRACK_NAMES} (default: real_mat)")
     ap.add_argument("--seed", type=int, default=0, help="seed for the randomness (default 0)")
     ap.add_argument("--params", default=str(CAR_PARAMS),
                     help=f"driver parameters JSON (default: params/{CAR_PARAMS.name}, the real car's)")

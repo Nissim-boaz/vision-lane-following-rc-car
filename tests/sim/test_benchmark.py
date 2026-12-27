@@ -2,10 +2,15 @@ import pathlib
 import subprocess
 import sys
 
+import cv2
+import numpy as np
 import pytest
 
-from sim.benchmark import REAL_GROUPS, benchmark_scenarios, exits_per_lap, markdown
+from driver.birdseye import BirdsEye
+from driver.params import Params
+from sim.benchmark import REAL_GROUPS, benchmark_scenarios, exits_per_lap, markdown, video_shares
 from sim.scenarios import Summary
+from tests.synth import make_bev, render_frame
 
 ROOT = pathlib.Path(__file__).parents[2]
 
@@ -90,6 +95,40 @@ def test_the_race_is_two_minutes_by_default():
     assert benchmark.DEFAULT_SECONDS == 120.0
 
 
-def test_videos_folder_without_the_videos_is_a_clean_error(tmp_path):
-    res = run("--videos", str(tmp_path), "--seconds", "2", "--per-group", "1", "--workers", "1")
-    assert res.returncode == 2 and "error:" in res.stderr and "Traceback" not in res.stderr
+def test_a_folder_without_videos_is_a_clean_error(tmp_path):
+    res = run("--videos", str(tmp_path), "--workers", "1")
+    assert res.returncode == 2 and "error: no videos" in res.stderr and "Traceback" not in res.stderr
+    (tmp_path / "damaged.mp4").write_bytes(b"not a video")
+    res = run("--videos", str(tmp_path), "--workers", "1")
+    assert res.returncode == 2 and "error: cannot read" in res.stderr and "Traceback" not in res.stderr
+
+
+def test_any_video_is_compared_and_there_are_no_races_without_groups(tmp_path):
+    """One with the overlay drawn on it is left out: it is the same drive again, with lines on it."""
+    P = Params()
+    road = render_frame(make_bev(P, style="white"), BirdsEye(P, P.calibration()))
+    for name, frame in (("mine.mp4", road), ("mine_overlay.mp4", road), ("floor.mp4", np.full((360, 640, 3), 150, np.uint8))):
+        out = cv2.VideoWriter(str(tmp_path / name), cv2.VideoWriter_fourcc(*"mp4v"), 20.0, (640, 360))
+        for _ in range(10):
+            out.write(frame)
+        out.release()
+    table = tmp_path / "table.md"
+    res = run("--videos", str(tmp_path), "--out", str(table))
+    assert res.returncode == 0, res.stderr
+    rows = [line for line in table.read_text(encoding="utf-8").splitlines() if line.startswith("| `")]
+    assert rows == ["| `floor.mp4` | defaults | 0% | 0% | 100% |", "| `mine.mp4` | defaults | 100% | 0% | 0% |"]
+    assert "races)" not in table.read_text(encoding="utf-8")
+
+
+def test_a_car_recordings_own_camera_is_used(tmp_path, monkeypatch):
+    from driver.camera import Mount, save_camera
+    out = cv2.VideoWriter(str(tmp_path / "car_1_original.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 20.0, (640, 360))
+    out.write(np.full((360, 640, 3), 150, np.uint8))
+    out.release()
+    given = []
+    monkeypatch.setattr("driver.driver.Driver.set_calibration", lambda self, cal: given.append(cal))
+    video_shares(Params(), tmp_path)
+    assert given == []
+    save_camera(tmp_path / "car_1_camera.json", Mount(204.0, 1.0), None)
+    video_shares(Params(), tmp_path)
+    assert len(given) == 1

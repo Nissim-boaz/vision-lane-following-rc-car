@@ -72,8 +72,30 @@ def test_the_frames_come_at_the_times_of_the_csv_or_else_at_the_videos_rate(tmp_
 
 
 def test_the_camera_file_next_to_a_recording_is_found(tmp_path):
-    from tools.replay_stats import camera_file_for
+    from driver.camera import camera_file_for
     video = tmp_path / "car_20261216_101010_original.mp4"
     assert camera_file_for(video) is None
     (tmp_path / "car_20261216_101010_camera.json").write_text("{}")
     assert camera_file_for(video) == tmp_path / "car_20261216_101010_camera.json"
+
+
+def test_two_versions_are_compared_frame_by_frame(tmp_path, capsys):
+    import cv2
+    import tools.replay_stats as rs
+    video, before = str(tmp_path / "car_1_original.mp4"), str(tmp_path / "before.csv")
+    out = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 20.0, (640, 360))
+    frame = render_frame(make_bev(P, style="white"), BirdsEye(P, P.calibration()))
+    for _ in range(10):
+        out.write(frame)
+    out.release()
+    assert rs.main(["--video", video, "--csv", before]) == 0
+    assert rs.main(["--video", video, "--compare", before]) == 0
+    assert "the same command in all 10 frames" in capsys.readouterr().out
+    slower = tmp_path / "slower.json"
+    slower.write_text('{"speed_max": 5.0}')
+    assert rs.main(["--video", video, "--params", str(slower), "--compare", before]) == 1
+    assert "another command in " in capsys.readouterr().out
+    lines = (tmp_path / "before.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    (tmp_path / "other.csv").write_text("".join(lines[:6]), encoding="utf-8")
+    assert rs.main(["--video", video, "--compare", str(tmp_path / "other.csv")]) == 2
+    assert "not the same video" in capsys.readouterr().err

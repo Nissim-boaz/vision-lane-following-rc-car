@@ -14,7 +14,7 @@ from driver.lane import Confidence
 from driver.params import CAR_PARAMS, Params, load_params
 from driver.simple.path import Path
 from driver.simple.points import DASH, LEFT, RIGHT, Points
-from driver.turn_plan import (ENDS_KEEP_CM, ENDS_LEAST, RIGHT_TURN_DEG, STEER_LAG_S, LockEnds, lock_end,
+from driver.turn_plan import (ENDS_KEEP_CM, ENDS_LEAST, STEER_LAG_S, LockEnds, lock_end,
                               lock_radius_cm, onto_middle, road_middle)
 from tests.synth import corner_chain
 from tests.test_far_point import lane, run

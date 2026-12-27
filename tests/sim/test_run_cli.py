@@ -27,3 +27,9 @@ def test_more_bad_inputs_are_clean_errors(tmp_path):
                        (["--sim-params", str(tmp_path / "s.json"), "--seconds", "1"], "horizon_row")):
         res = run("--track", "oval", *args)
         assert res.returncode == 2 and word in res.stderr and "Traceback" not in res.stderr, (args, res.stderr)
+
+def test_without_a_track_it_is_the_real_mat(tmp_path):
+    """The car's settings are made for the real boards. On dark_mat, the default until 2026-12-27, they leave the road in the
+    first lap."""
+    res = run("--seconds", "1", "--record", "--out-dir", str(tmp_path))
+    assert res.returncode == 0 and (tmp_path / "real_mat_0.csv").exists(), res.stderr
