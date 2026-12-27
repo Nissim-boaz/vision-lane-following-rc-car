@@ -6,7 +6,7 @@ into a minute.** The minimum was one. It uses only its own camera and has no map
 
 ## Lap times on the real car
 
-The speed was raised in small steps, each with a settings file of its own. Step 14 is the one in use.
+The speed was raised in small steps, each with a settings file of its own. Step 14 is the one in use. These are the main drives:
 
 | Date | Settings | Track | Laps | Over the line |
 |---|---|---|---|---|
@@ -15,8 +15,6 @@ The speed was raised in small steps, each with a settings file of its own. Step 
 | | step 9 | pink mat | 20.9, 20.9, 22.3, 21.4 s | 1 cm at most |
 | | step 9 | white board | 19.8, 18.9, 18.7, 18.5 s | never |
 | | step 10 | pink mat | 17.0, 17.1, 18.7 s | 1.3 cm at most |
-| | step 12 | pink mat | 13.7-16.2 s, eight laps | 2.8 cm at most; then off the road (fixed since) |
-| | step 12 | white board | 14.6, 15.2, 16.7, 17.9 s | never; then off the road (fixed since) |
 | | step 13 | white board | 17.5, 16.6, 17.6, 16.0, 16.8 s | never |
 | | step 13 | a pink mat it had never seen | 16.1, 16.6, 16.4 s | once, 5 cm, in the first lap |
 | 2026-12-26 | step 13 | pink mat, now with a bulge in the second U-turn | 17.2, 16.7, 15.4 s | 0.8 cm at most |
@@ -24,8 +22,6 @@ The speed was raised in small steps, each with a settings file of its own. Step 
 | 2026-12-27 | step 14 | the same mat, glued flat to the floor | 16.0, 15.1, 14.9, 15.0 s | 3 cm at most, at the second U-turn |
 | | step 14 | another mat of the same shape | 14.8-15.7 s, five laps | never off the road |
 | | step 14 | the easier pink mat, without U-turns | 10.8-12.0 s, seven laps | never off the road |
-| | step 14 | pink mat, in a dark corridor | none | off the road at the first U-turn |
-| | step 14 | pink mat, with a weak battery | 17.7, 15.9, 16.3, 17.3, 18.4 s | 2.5 cm at most, in four of five laps |
 
 The laps were timed from the recordings. The distances to the line were measured on films from above, or, for the first drive of
 2026-12-27, by the car's own camera, which is less exact.
@@ -49,6 +45,7 @@ The laps were timed from the recordings. The distances to the line were measured
 - **The delay.** At 28 cm/s the car drives 7 cm before a decision reaches its wheels.
 - **The low camera.** It sees about 14 cm to each side, so in a U-turn the road after the turn is out of view.
 - **The light.** In little light the camera's pictures smear while the car turns, and the lines get lost in them.
+- **The battery.** With a weak one a lap takes 16 to 18 s, and the car came up to 2.5 cm over the line (2026-12-27).
 
 ## The simulator against the car
 
@@ -80,7 +77,7 @@ The faults are not spread evenly. Step 13 never left the road on 32 of these boa
 
 ## Tests
 
-2092 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
+2127 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
 
 ## What is open
 
@@ -89,5 +86,5 @@ The faults are not spread evenly. Step 13 never left the road on 32 of these boa
   fourth (2026-12-24).
 - The settings in use are for dark lines on a light board. On the simulated dark mat (`dark_mat`: white lines, a road of 32 cm) they
   leave the road in the first lap. The real car has never driven such a mat.
-- In little light the car can lose the road in a U-turn. It needs a room that is lit normally.
+- In little light the car can lose the road in a U-turn, as it did in a dark corridor on 2026-12-27. It needs a room that is lit normally.
 - A bulge in the mat still costs about 1 s a lap.

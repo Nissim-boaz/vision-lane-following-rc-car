@@ -11,8 +11,8 @@ pygame = pytest.importorskip("pygame")
 from core.controls import Command                       # noqa: E402
 from driver.lane import Confidence                   # noqa: E402
 from driver.params import Params                       # noqa: E402
-from sim.broadcast import (HOLD_S, KEYS, Layout, StateHold, _surface, driving_state,    # noqa: E402
-                           gauge_end, render, run_window, speed_line)
+from sim.broadcast import (HOLD_S, KEYS, Layout, StateHold, surface_of, driving_state,    # noqa: E402
+                           render, run_window, speed_line)
 from sim.params import SimParams                       # noqa: E402
 from sim.session import Action, Held, Session          # noqa: E402
 from sim.laps import LapState                          # noqa: E402
@@ -149,8 +149,8 @@ def test_render_shows_the_off_track_banner_and_exits_chip():
     render(screen, s, Layout((1280, 720)))
     px = pygame.surfarray.array3d(screen).transpose(1, 0, 2)
     assert near(px[200:280, 400:880], (216, 54, 58)).mean() > 0.2       # the red banner
-    from sim.broadcast import _top_texts
-    assert "Exits 1" in _top_texts(s)
+    from sim.broadcast import top_texts
+    assert "Exits 1" in top_texts(s)
 
 
 def test_camera_line_is_drawn_at_window_size(monkeypatch):
@@ -344,11 +344,11 @@ def test_b_key_is_push():
 
 
 def test_top_chip_shows_the_drivers_state_in_words():
-    from sim.broadcast import _top_texts
+    from sim.broadcast import top_texts
     s = Session(sim=SimParams(effects=False, race_seconds=20.0))
     s.tick(Held())
     words = {"BOTH_EDGES": "Both edges", "DASHES": "Dashed line", "ONE_EDGE": "One edge", "LOST": "Road lost"}
-    assert _top_texts(s)[-1] == words[s.last.result.confidence.name]
+    assert top_texts(s)[-1] == words[s.last.result.confidence.name]
 
 
 @pytest.mark.parametrize("args, text, color", [
@@ -370,14 +370,14 @@ def test_driving_state(args, text, color):
 
 def _car_in_a_right_turn():
     """The real car's window with the driver's own right turn running, one edge in view."""
-    from sim.broadcast import _state
+    from sim.broadcast import drive_state
     s, cam, link, now = setup()
     feed(cam, now, 0)
     s.tick(Held())
     s.driver.controller.corner_since, s.driver.controller.corner_side = 0.0, 1
     s.last = replace(s.last, result=replace(s.last.result, confidence=Confidence.ONE_EDGE, turned_deg=30.0,
                                             command=Command(100, 6.0)))
-    return s, lambda: _state(s).text
+    return s, lambda: drive_state(s).text
 
 
 def test_the_state_is_the_cars_not_what_the_driver_would_do():
@@ -405,19 +405,19 @@ def test_a_stopped_car_is_not_turning(stopped):
 @pytest.mark.parametrize("stopped", ["video", "paused"])
 def test_the_chip_does_not_keep_a_turn_when_the_frames_stop(stopped):
     # the hold counts the frames' time, which stands still then
-    from sim.broadcast import _top_texts
+    from sim.broadcast import top_texts
     s, _ = _car_in_a_right_turn()
     s.mode, s.wanted, hold = "auto", Command(100, 6.0), StateHold()
-    assert _top_texts(s, hold)[-1] == "Turning right 30\u00b0"
+    assert top_texts(s, hold)[-1] == "Turning right 30\u00b0"
     if stopped == "video":
         s.camera.latest = lambda: None
     else:
         s.paused = True
     s.wanted = Command.stop()
-    assert _top_texts(s, hold)[-1] == "One edge"
+    assert top_texts(s, hold)[-1] == "One edge"
     s.paused, s.wanted = False, Command(100, 6.0)
     if stopped == "paused":                                     # ...and it is there again when the car goes on
-        assert _top_texts(s, hold)[-1] == "Turning right 30\u00b0"
+        assert top_texts(s, hold)[-1] == "Turning right 30\u00b0"
 
 
 @pytest.mark.parametrize("still", ["paused", "menu_open"])
@@ -452,12 +452,17 @@ def test_a_held_turn_keeps_counting_its_angle():
     assert hold.update(driving_state(Confidence.ONE_EDGE, 6, 20.0, 1, False), 0.04).text.endswith("20\u00b0")
 
 
-@pytest.mark.parametrize("speed, top, end", [
-    (6.0, 7.06, 10), (0.0, 7.06, 10), (26.0, 7.06, 30), (-30.0, 7.06, 30), (5.0, 14.12, 15), (60.0, 100.0, 100),
-    (0.0, 10.0, 10), (0.0, 45.0, 50),
-])
-def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, end):
-    assert gauge_end(speed, top) == end
+@pytest.mark.parametrize("speed", [0, 13, 50, 100, -30])
+def test_the_speed_gauges_arc_goes_from_0_to_100(speed):
+    from sim.broadcast import CURB, LANE, _draw_gauges
+    pygame.init()
+    s, layout, screen = Session(sim=FAST, params=Params(speed_max=12.6)), Layout((1280, 720)), pygame.Surface((1280, 720))
+    s.wanted = Command(50, speed)
+    _draw_gauges(screen, s, layout)
+    g, r = layout.speed_gauge, layout.speed_gauge.w / 2 - 12.5         # the middle of the arc, 8 to 17 px inside the rim
+    along = np.radians(225 - np.arange(0.5, 270))                     # one place a degree, from the lower left clockwise
+    colors = [screen.get_at((round(g.centerx + r * np.cos(a)), round(g.centery - r * np.sin(a))))[:3] for a in along]
+    assert sum(color == (CURB if speed < 0 else LANE) for color in colors) == pytest.approx(2.7 * abs(speed), abs=2)
 
 
 def test_speed_line_is_the_measured_speed():
@@ -474,14 +479,14 @@ def test_speed_line_knows_the_car_is_slower_at_full_lock():
 
 @pytest.mark.parametrize("track, surface", [("real_mat", "mat"), ("dark_mat", "tiles")])
 def test_the_speed_is_the_tracks_own(track, surface):
-    assert _surface(Session(track, sim=FAST)) == surface
+    assert surface_of(Session(track, sim=FAST)) == surface
 
 
 @pytest.mark.parametrize("on_mat, surface", [(True, "mat"), (False, "tiles")])
 def test_the_real_cars_speed_is_the_one_its_parameters_say(on_mat, surface):
     session = setup()[0]
     session.params = Params(on_mat=on_mat)
-    assert _surface(session) == surface
+    assert surface_of(session) == surface
 
 
 @pytest.mark.parametrize("size", [(960, 540), (1280, 720), (1920, 1080)])
@@ -643,12 +648,12 @@ def _car_with_laps(state, battery=None):
 
 
 def test_the_car_shows_its_laps():
-    from sim.broadcast import _top_texts
-    assert _top_texts(_car_with_laps(LapState()))[2:-1] == ["Laps 0"]
-    assert _top_texts(_car_with_laps(LapState(3, 21.14, 20.92, "real_mat")))[2:-1] == ["Laps 3", "Last 21.1 s", "Best 20.9 s"]
+    from sim.broadcast import top_texts
+    assert top_texts(_car_with_laps(LapState()))[2:-1] == ["Laps 0"]
+    assert top_texts(_car_with_laps(LapState(3, 21.14, 20.92, "real_mat")))[2:-1] == ["Laps 3", "Last 21.1 s", "Best 20.9 s"]
     lost = _car_with_laps(LapState(3, 21.14, 20.92, "real_mat"))
     lost.lap_watch.error = "the lap counter ended"
-    assert not any("Lap" in text for text in _top_texts(lost))
+    assert not any("Lap" in text for text in top_texts(lost))
 
 
 @pytest.mark.parametrize("worth, bars", [(None, None), (1.2, 4), (0.6, 4), (0.4, 3), (0.0, 2), (-0.5, 1), (-1.5, 0)])

@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import os
 import time
-from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
@@ -27,14 +27,18 @@ import pygame  # noqa: E402
 from core import car_specs  # noqa: E402
 from driver.lane import Confidence  # noqa: E402
 from driver.overlay import FAR_DOT, YELLOW, draw_on, draw_road  # noqa: E402
+from sim.invitation import NO_NETWORK, draw_invitation  # noqa: E402
 from sim.picker import TrackPicker  # noqa: E402
 from sim.look import (ASPHALT, BASE_SIZE, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGHT_DARK, BUTTON_LIGHT_ON,  # noqa: E402
                       CURB, FONTS, INK, LANE, MIN_SIZE, MUTED, PANEL, PANEL_2, SUPERSAMPLE, WHITE, Hover,
                       brighten, display_scale, round_rect, stage_rect, window_size)
 from sim.picker_view import PickerInput, PickerLayout, ask_json_file, ask_picture_file, render_picker  # noqa: E402
 from sim.session import MENU_ITEMS, Action, Held, Session, with_main_menu  # noqa: E402
-from sim.title import Title  # noqa: E402
+from sim.title import CHOICES, Title  # noqa: E402
 from sim.title_view import TitleView  # noqa: E402
+
+if TYPE_CHECKING:
+    from sim.phone import Phone                 # which shows what this window shows, so it imports this module
 
 PICKER_FPS = 30
 CHIP_ALPHA = 150          # the top chips are see-through
@@ -42,9 +46,6 @@ HOLD_S = 0.3              # a driving state stays on its chip at least this long
                           # changes from frame to frame, too fast to read
 ANGLE_STEP = 5            # a turn's angle is shown in steps of this many degrees (same reason)
 STATE_DOTS = {"good": (80, 200, 110), "warn": (255, 160, 30), "bad": CURB, "turn": (80, 160, 255)}
-# where the speed gauge's arc can end (%): the real car drives at 5-7 %, which on a 0-100 arc
-# looks like standing still
-GAUGE_ENDS = (10, 15, 20, 30, 50, 70, 100)
 # The battery icon's bars: how many of them for what the battery is worth (% of throttle more than the average one's,
 # driver.speed.SpeedHold). Worked out from how fast the car drives, not from a voltage. In 12 drives of 2026-12-24 and
 # 25 it went down from 3 bars to 0 before the car was charged, and after that from 4 (+0.6 to +0.9) to 1 (-0.9)
@@ -155,24 +156,17 @@ class StateHold:
         return state
 
 
-def _driver(session):
+def driver_of(session):
     """The session's driver: the race's in the simulator, its own on the real car."""
     return session.race.driver if session.has_track else session.driver
 
 
-def _state(session) -> DriveState:
+def drive_state(session) -> DriveState:
     """What the car does: the driver goes on deciding while its commands go nowhere (Manual, pause)."""
-    result, controller = session.last.result, _driver(session).controller
+    result, controller = session.last.result, driver_of(session).controller
     side = controller.corner_side if session.driver_drives else 0
     speed = 0.0 if session.paused or session.menu_open else session.wanted.speed
     return driving_state(result.confidence, speed, result.turned_deg, side, controller.in_uturn)
-
-
-def gauge_end(speed: float, top: float) -> int:
-    """Where the speed arc ends (%): the first round step that holds the driver's top speed and the
-    speed now (manual driving may go faster than the driver does)."""
-    most = max(abs(speed), top)
-    return next((end for end in GAUGE_ENDS if most <= end + 1e-9), GAUGE_ENDS[-1])
 
 
 def speed_line(speed: float, surface: str = "tiles", wheel: float = 50.0) -> str:
@@ -180,7 +174,7 @@ def speed_line(speed: float, surface: str = "tiles", wheel: float = 50.0) -> str
     return f"about {round(abs(car_specs.turn_speed_cm_s(speed, car_specs.steer_deg(wheel), surface=surface)))} cm/s"
 
 
-def _surface(session) -> str:
+def surface_of(session) -> str:
     """What the car drives on: the track's surface; the real car's, as its parameters say (on_mat)."""
     if session.has_track:
         return session.race.track.surface
@@ -264,16 +258,22 @@ class Layout:
         """The sheet of the current track from above, scaled into the map box (built
         once per race), its pixels per texture pixel, and the texture pixel at its corner."""
         if self._map is None or self._map[0] is not session.race:
-            tex = session.race.camera.tex
-            w_cm, h_cm = session.race.track.sheet_cm
-            (x0, y0), (x1, y1) = np.round(tex.world_to_px(np.array([[0.0, 0.0], [w_cm, h_cm]]))).astype(int)
-            sheet = tex.image[max(0, y0):y1, max(0, x0):x1]
-            th, tw = sheet.shape[:2]
-            scale = min(self.map_box.w / tw, self.map_box.h / th)
-            small = cv2.resize(sheet, (max(1, round(tw * scale)), max(1, round(th * scale))),
-                               interpolation=cv2.INTER_AREA)
-            self._map = (session.race, _to_surface(small), scale, np.array([max(0, x0), max(0, y0)], float))
+            picture, scale, corner = sheet_from_above(session.race, self.map_box.size)
+            self._map = (session.race, _to_surface(picture), scale, corner)
         return self._map[1], self._map[2], self._map[3]
+
+
+def sheet_from_above(race, size: Tuple[int, int]) -> Tuple[np.ndarray, float, np.ndarray]:
+    """The race's sheet from above (BGR), as large as fits into size, its pixels per texture pixel, and the texture
+    pixel at its corner."""
+    tex = race.camera.tex
+    w_cm, h_cm = race.track.sheet_cm
+    (x0, y0), (x1, y1) = np.round(tex.world_to_px(np.array([[0.0, 0.0], [w_cm, h_cm]]))).astype(int)
+    sheet = tex.image[max(0, y0):y1, max(0, x0):x1]
+    th, tw = sheet.shape[:2]
+    scale = min(size[0] / tw, size[1] / th)
+    small = cv2.resize(sheet, (max(1, round(tw * scale)), max(1, round(th * scale))), interpolation=cv2.INTER_AREA)
+    return small, scale, np.array([max(0, x0), max(0, y0)], float)
 
 
 def _to_surface(bgr: np.ndarray) -> pygame.Surface:
@@ -310,7 +310,7 @@ def _draw_camera(screen: pygame.Surface, session: Session) -> None:
     screen.blit(pygame.image.frombuffer(big, screen.get_size(), "BGR"), (0, 0))   # no copy: drawn now
 
 
-def _top_texts(session, hold: Optional[StateHold] = None) -> List[str]:
+def top_texts(session, hold: Optional[StateHold] = None) -> List[str]:
     """The chips along the top: lap, best lap, exits, race clock and the driver's state (the
     real car: clock, video age, laps, the last and the best one's time, and state). The state
     is last; hold keeps it readable."""
@@ -328,7 +328,7 @@ def _top_texts(session, hold: Optional[StateHold] = None) -> List[str]:
             texts += [f"{name} {took:.1f} s" for name, took in (("Last", laps.last_s), ("Best", laps.best_s))
                       if took is not None]
     if session.last is not None:
-        state = _state(session)
+        state = drive_state(session)
         if hold is not None:
             state = hold.update(state, session.last.t, session.driver_drives)
         texts.append(state.text)
@@ -372,7 +372,7 @@ def _draw_top(screen: pygame.Surface, session: Session, layout: Layout) -> List[
             round_rect(screen, LANE, on_rect, on_rect.h // 2)
         label = layout.font.render(name, True, INK if on else MUTED)
         screen.blit(label, label.get_rect(center=rect.center))
-    texts = _top_texts(session, layout.state)
+    texts = top_texts(session, layout.state)
     state = layout.state.shown if session.last is not None else None
     if state is not None:
         texts = texts[:-1]          # the state has its own row: beside the others it ran into the map
@@ -437,15 +437,12 @@ def _draw_map(screen: pygame.Surface, session: Session, layout: Layout) -> None:
     pygame.draw.circle(screen, WHITE, tuple(pts[-1]), round(6 * layout.u), max(1, round(2 * layout.u)))
 
 
-def _draw_view(screen: pygame.Surface, session, layout: Layout, top: int) -> Optional[pygame.Rect]:
-    """The inset of what the driver sees from above: its bird's-eye picture with the road it
-    believes in, its center line, the steering point (red) and the far point (blue). Right
-    edge in line with the map, its top at top; returns its rect."""
-    if session.last is None:
-        return None
-    u, result, eye = layout.u, session.last.result, _driver(session).birdseye
+def view_from_above(result, eye, most: Tuple[float, float], u: float = 1.0) -> np.ndarray:
+    """What the driver sees from above (BGR), as large as fits into most (w, h): its bird's-eye picture (eye: the
+    driver's birdseye) with the road it believes in, its center line, the steering point (red) and the far point (blue).
+    u: how thick the lines are."""
     h, w = result.bev.shape[:2]
-    scale = min(layout.map_box.w / w, 250 * u / h)
+    scale = min(most[0] / w, most[1] / h)
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     view = cv2.resize(result.bev, size, interpolation=cv2.INTER_LINEAR)     # first: then sharp lines
     center = result.lane.center_bev
@@ -463,7 +460,16 @@ def _draw_view(screen: pygame.Surface, session, layout: Layout, top: int) -> Opt
                   round(float(eye.forward_cm_to_row(point[1])) * scale))
             cv2.circle(view, px, max(3, round(6 * u)), WHITE, -1, cv2.LINE_AA)
             cv2.circle(view, px, max(2, round(4 * u)), color, -1, cv2.LINE_AA)
-    rect = pygame.Rect((0, 0), size)
+    return view
+
+
+def _draw_view(screen: pygame.Surface, session, layout: Layout, top: int) -> Optional[pygame.Rect]:
+    """The inset of what the driver sees from above. Right edge in line with the map, its top at top; returns its rect."""
+    if session.last is None:
+        return None
+    u = layout.u
+    view = view_from_above(session.last.result, driver_of(session).birdseye, (layout.map_box.w, 250 * u), u)
+    rect = pygame.Rect((0, 0), view.shape[1::-1])
     rect.topright = (layout.map_box.right, top)
     screen.blit(_to_surface(view), rect)
     pygame.draw.rect(screen, WHITE, rect, max(2, round(2 * u)))
@@ -501,10 +507,9 @@ def _draw_gauges(screen: pygame.Surface, session: Session, layout: Layout) -> py
     speed, wheel = float(session.wanted.speed), float(session.wanted.wheel)
     r = layout.speed_gauge.w / 2
 
-    # speed: an arc over 270 degrees, filled from the lower left, red when reversing
+    # speed: an arc over 270 degrees for 0 to 100 %, filled from the lower left, red when reversing
     g = layout.speed_gauge
-    end = gauge_end(speed, session.params.speed_max)
-    frac = round(min(1.0, abs(speed) / end), 3)
+    frac = round(min(1.0, abs(speed) / 100), 3)
 
     def speed_face(surf: pygame.Surface, k: float) -> None:
         """The speed gauge's disc and arc, k times the window's size."""
@@ -519,9 +524,9 @@ def _draw_gauges(screen: pygame.Surface, session: Session, layout: Layout) -> py
     value = f"R {round(-speed)}%" if speed < 0 else f"{round(speed)}%"
     label = layout.value.render(value, True, WHITE)
     screen.blit(label, label.get_rect(center=(g.centerx, g.centery - round(4 * u))))
-    cap = layout.unit.render(speed_line(speed, _surface(session), wheel), True, MUTED)
+    cap = layout.unit.render(speed_line(speed, surface_of(session), wheel), True, MUTED)
     screen.blit(cap, cap.get_rect(center=(g.centerx, g.centery + round(28 * u))))
-    mark = layout.unit.render(str(end), True, MUTED)          # where the arc ends, in its gap
+    mark = layout.unit.render("100", True, MUTED)             # where the arc ends, in its gap
     screen.blit(mark, mark.get_rect(center=(g.centerx + round(26 * u), g.centery + round(53 * u))))
 
     # steering wheel, turned like the front wheels, raised so the caption fits under it
@@ -562,6 +567,28 @@ def _banner(screen: pygame.Surface, layout: Layout, text: str, color, y: int) ->
     box = label.get_rect(center=(screen.get_width() // 2, y)).inflate(round(40 * layout.u), round(16 * layout.u))
     round_rect(screen, color, box, round(10 * layout.u))
     screen.blit(label, label.get_rect(center=box.center))
+
+
+def banners(session) -> List[Tuple[str, Tuple[int, int, int], int]]:
+    """The large messages of this moment: text, color, and height in a window 720 high."""
+    out = []
+    left = session.seconds_to_put_back if session.has_track else None
+    if left is not None:
+        out.append((f"OFF TRACK  -{session.sim.off_track_penalty_laps:.2f}", CURB, 240))
+        out.append((f"back on the road in {math.ceil(left - 1e-9):.0f} s", PANEL, 320))      # 68 lower made the boxes touch
+    if not session.has_track and session.no_video:
+        out.append(("NO VIDEO", CURB, 240))
+    if session.paused:
+        out.append(("PAUSED", PANEL, 360))
+    notice = getattr(session, "notice", None)          # the car session's calibration lines
+    if notice:
+        out.append((notice, PANEL, 480))
+    if session.has_track and session.race_over:
+        best = session.best_lap
+        text = f"Race over: {session.race.laps} laps, best {best:.1f} s" if best is not None \
+            else f"Race over: {session.race.laps} laps"
+        out.append((f"{text}, score {session.score:.2f}", PANEL, 360))
+    return out
 
 
 def _draw_menu(screen: pygame.Surface, session: Session, layout: Layout) -> int:
@@ -605,31 +632,14 @@ def render(screen: pygame.Surface, session: Session, layout: Layout) -> None:
     if session.show_view:
         _draw_view(screen, session, layout, view_top)
     _draw_gauges(screen, session, layout)
-    h = screen.get_height()
-    left = session.seconds_to_put_back if session.has_track else None
-    if left is not None:
-        _banner(screen, layout, f"OFF TRACK  -{session.sim.off_track_penalty_laps:.2f}", CURB, h // 3)
-        _banner(screen, layout, f"back on the road in {math.ceil(left - 1e-9):.0f} s", PANEL,
-                h // 3 + round(80 * layout.u))          # 68 made the two boxes touch
-    if not session.has_track and session.no_video:
-        _banner(screen, layout, "NO VIDEO", CURB, h // 3)
-    if session.paused:
-        _banner(screen, layout, "PAUSED", PANEL, h // 2)
-    notice = getattr(session, "notice", None)          # the car session's calibration lines
-    if notice:
-        _banner(screen, layout, notice, PANEL, 2 * h // 3)
-    if session.has_track and session.race_over:
-        best = session.best_lap
-        text = f"Race over: {session.race.laps} laps, best {best:.1f} s" if best is not None \
-            else f"Race over: {session.race.laps} laps"
-        text += f", score {session.score:.2f}"
-        _banner(screen, layout, text, PANEL, h // 2)
+    for text, color, y in banners(session):
+        _banner(screen, layout, text, color, round(y * layout.u))
     if session.menu_open:
         _draw_menu(screen, session, layout)
 
 
 def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: pygame.Rect, dt: float,
-                may_skip: bool = False) -> bool:
+                may_skip: bool = False, phone: Optional[Phone] = None) -> bool:
     """One frame of the race: the events become session actions, then a tick and a draw.
     The race fills stage (16:9) and the rest of the window is plain bars; clicks and
     the mouse are moved into the stage's own coordinates. may_skip: nothing is drawn when the
@@ -640,7 +650,8 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
             a key: its action
             a left click inside the stage: what the layout finds there
             give the action to the session
-        tick the session with the held keys
+        the phone's buttons, the same way
+        tick the session with the keys that are held, here and on the phone
         move the hover animations
         may_skip and a newer frame waits: draw nothing
         draw on the stage, with bars around it
@@ -655,7 +666,10 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
             action = layout.click(session, (event.pos[0] - stage.left, event.pos[1] - stage.top))
         if action is not None:
             session.handle(action)
-    session.tick(held_keys(pygame.key.get_pressed()))
+    held = held_keys(pygame.key.get_pressed())
+    if phone is not None:
+        held = held.with_too(phone.update_drive(session))
+    session.tick(held)
     mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
     inside = mouse is not None and stage.collidepoint(mouse)
     layout.update_hover(session, (mouse[0] - stage.left, mouse[1] - stage.top) if inside else None, dt)
@@ -664,6 +678,8 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
     if stage.size != screen.get_size():
         screen.fill(ASPHALT)
     render(screen.subsurface(stage), session, layout)
+    if phone is not None and session.menu_open and not session.has_track:
+        draw_invitation(screen.subsurface(stage), phone)        # `--car` opens here, with no other screen to show the code on
     return True
 
 
@@ -719,7 +735,7 @@ class Window:
         return events
 
 
-def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
+def _drive(window: Window, session, max_frames: Optional[int] = None, phone: Optional[Phone] = None) -> None:
     """Run the session in the window until Quit, Main menu or max_frames, and close it. One with
     wait_frame (the car's) is driven on as soon as a frame arrives: a loop on a clock left each frame
     waiting for its next tick. While the driver drives, the next frame also goes before the
@@ -731,7 +747,8 @@ def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
             events = window.events()
             may_skip = (hasattr(session, "wait_frame") and session.driver_drives
                         and time.monotonic() - drawn < DRAW_MAX_GAP_S)
-            if _race_frame(window.screen, session, window.layout, events, window.stage, clock.get_time() / 1000, may_skip):
+            if _race_frame(window.screen, session, window.layout, events, window.stage, clock.get_time() / 1000, may_skip,
+                           phone):
                 pygame.display.flip()
                 drawn = time.monotonic()
             if hasattr(session, "wait_frame"):
@@ -744,11 +761,12 @@ def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
         session.close()
 
 
-def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None) -> None:
-    """Open the window and run the session in real time until Quit (or max_frames).
+def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None,
+               phone: Optional[Phone] = None) -> None:
+    """Open the window and run the session in real time until Quit (or max_frames). phone: the page that shows it too.
     No title and no track screen: this is the window of the real car (--car)."""
     try:
-        _drive(Window(size), session, max_frames)
+        _drive(Window(size), session, max_frames, phone)
     finally:
         session.close()                              # also when no window opened (closing twice is safe)
         pygame.quit()
@@ -758,12 +776,14 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
             size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None,
             ask_file: Callable[[], Optional[str]] = ask_json_file, title: Optional[Title] = None,
             build_scene: Optional[Callable] = None,
-            ask_photo: Callable[[], Optional[str]] = ask_picture_file) -> Optional[Session]:
+            ask_photo: Callable[[], Optional[str]] = ask_picture_file,
+            phone: Optional[Phone] = None) -> Optional[Session]:
     """The program's window. With a title it opens on the title screen, whose TRACKS goes on to the
-    track screen and whose LIVE drives the real car; ESC on the track screen and Main menu in both
-    menus come back to it. Without one: the track screen while there is no race (or the race asked
+    track screen and whose LIVE drives the real car; Main menu, on the track screen and in both menus,
+    comes back to it, and so does ESC on the track screen when no race waits. Without one: the track screen while there is no race (or the race asked
     for it with T / Tracks), and the race otherwise. Choosing a track closes the old race
     and starts make_session(name). Runs until Quit (or max_frames); returns the last race.
+    phone: the page that shows the race, or the real car, on a phone.
 
         each frame:
             Quit was chosen in the race: stop
@@ -773,7 +793,7 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 the car's first picture arrived: drive it (its own loop) until Quit or Main menu
                 TRACKS chosen: leave the title
             else, no race or the race asked for the track screen:
-                "back": to the race, else to the title, else stop
+                "back": to the race, else to the title, else stop; "home": close the race and show the title
                 a track chosen: close the old race and start the new one; a failure is said on the screen
                 else draw the track screen
             else:
@@ -813,7 +833,7 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 if car is not None:
                     car.menu_items = with_main_menu(car.menu_items)
                     try:
-                        _drive(window, car)
+                        _drive(window, car, phone=phone)
                     except OSError as exc:
                         if not car.want_title:
                             raise
@@ -825,20 +845,31 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                     continue
                 if title.chosen is not None:
                     title.chosen, at_title = None, False
+                if phone is not None:
+                    phone.update_title(title)
                 view.render(window.screen, dt)
+                if phone is not None:
+                    draw_invitation(window.screen, phone, view.shown(len(CHOICES) - 1))
                 fps = TITLE_FPS
             # --- the track screen
             elif session is None or session.want_tracks:
+                picker_layout.home = title is not None
+                go = phone.update_tracks(picker, session is not None, title is not None) if phone is not None else None
                 for event in events:
                     if event.type == pygame.QUIT:
                         done = True
-                    elif picker_input.handle(event) == "back":
-                        if session is not None:
-                            session.want_tracks = False
-                        elif title is not None:
-                            at_title = True
-                        else:
-                            done = True
+                    else:
+                        go = picker_input.handle(event) or go
+                if go == "home" and session is not None:
+                    session.close()                        # like Main menu in the race
+                    session = None
+                if go is not None:
+                    if session is not None:
+                        session.want_tracks = False
+                    elif title is not None:
+                        at_title = True
+                    else:
+                        done = True
                 if picker.chosen is not None:
                     name, picker.chosen = picker.chosen, None
                     show_view = session is not None and session.show_view
@@ -855,12 +886,13 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 else:
                     picker.work()                          # a photo's road is looked for between two frames
                     mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
+                    picker_layout.invite(None if phone is None or phone.connected else phone.url or NO_NETWORK)
                     picker_layout.update_hover(picker, mouse, dt)
                     render_picker(window.screen, picker, picker_layout)
                 fps = PICKER_FPS
             # --- the race
             else:
-                _race_frame(window.screen, session, window.layout, events, window.stage, dt)
+                _race_frame(window.screen, session, window.layout, events, window.stage, dt, phone=phone)
                 fps = session.fps
                 if session.want_title:
                     session.close()

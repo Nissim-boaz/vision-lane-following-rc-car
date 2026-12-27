@@ -4,6 +4,7 @@
 - [Your own track](#your-own-track)
 - [A recorded video](#a-recorded-video)
 - [The real car](#the-real-car)
+- [On the phone](#on-the-phone)
 - [Settings files](#settings-files)
 
 Install once, with Python 3 (tested with 3.13): `pip install -r requirements.txt`.
@@ -18,7 +19,8 @@ Install once, with Python 3 (tested with 3.13): `pip install -r requirements.txt
 </p>
 
 **TRACKS** shows a card for each track: the four boards the real car drives on, some made-up ones, and your own. `New` on the
-card `Random` draws another track, and `Save...` keeps it. Click a card and press `Race >`.
+card `Random` draws another track, and `Save...` keeps it. Click a card and press `Race >`. `Main menu` goes back to the
+title screen, and `ESC` to the race that waits, if there is one.
 
 In a race the simulated camera fills the window, with the lane center in yellow. Above it are the laps, the best lap and how
 often the car left the road. Leaving it costs 0.25 laps. The driver has 5 seconds to come back, then the car is put back on
@@ -159,6 +161,42 @@ press `C`.
 | Checksum | byte 14: XOR of bytes 9, 10 and 11 |
 
 `starter/beginner_car_control.py`, from [another repository](https://github.com/naomital/my-car-control) and unchanged, drives the car with the keyboard, without a driver.
+
+## On the phone
+
+```bash
+python simulate.py --phone                   # also with --car or --track
+```
+
+1. Bring the phone and the computer to one network.
+   - **The simulator:** any WiFi that both are on, or the computer's own `Mobile hotspot`. The car is not needed: the simulator runs on
+     the computer, and the phone shows and controls it.
+   - **The real car:** its WiFi takes one device only, and that is the computer. So connect the computer to the car, turn on
+     `Mobile hotspot` in the settings of Windows, and connect the phone to that. If Windows refuses, connect the phone with a cable and
+     turn on its USB tethering.
+2. Scan the code on the title screen, or type the address under it. It is also the first card of the track screen, and with `--car` it is
+   in the menu (`ESC`). It ends with a number that is new each time, so only someone who sees the window can drive. While a phone is
+   connected the code is not shown.
+3. Choose **LIVE** or **TRACKS** and a track, on the phone or on the computer: both show the same screen.
+
+Hold the phone sideways, and the picture fills the screen (`Full` hides the browser's bars, on phones that allow it).
+
+| Button | |
+|---|---|
+| `Auto` / `Manual` | the computer drives, or you do (like `M`). Auto does not begin without the car's video |
+| the arrows, in Manual | left and right steer, up and down change the speed, which **stays** when released (like `W` `A` `S` `D`) |
+| `STOP` | stop at once (like `SPACE`) |
+| `Pause`, `Restart`, `Record`, `View`, `Bump` | like `P`, `R`, `V`, `I` and `B` |
+| the three lines | the menu (like `ESC`): the car stands while it is open |
+
+Saving and deleting tracks, and making one from a photo, are done on the computer.
+
+The keyboard works at the same time. When the phone loses the connection, or is put away, a car that it drives in Manual stops within
+about a second. In Auto the car **drives on**, because it is the computer that drives it: keep someone near the keyboard.
+
+If the page does not open: Windows asks once whether Python may use the network, so allow it, for public networks too. A network
+without internet can make the phone use its mobile data instead: turn that off. Some public WiFi networks do not let two devices talk to
+each other; there the hotspot helps too.
 
 ## Settings files
 
