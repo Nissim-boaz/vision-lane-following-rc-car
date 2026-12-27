@@ -30,4 +30,3 @@ code, before the simulator is built on top of it.
 ## Not changing
 
 Speed (0–100), the packet format, `center_offset`, the driver's algorithm.
-Old plans in `docs/superpowers/plans/` stay as the record of what was done then.

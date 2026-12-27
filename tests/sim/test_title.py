@@ -152,6 +152,18 @@ def test_the_scene_is_a_lit_picture_with_the_car_and_from_above():
 
 # --- in the window --------------------------------------------------------------------------
 
+@pytest.mark.parametrize("race_waits", [False, True])
+def test_the_track_screens_button_leads_to_the_title(monkeypatch, tmp_path, race_waits):
+    from sim.picker_view import PickerLayout
+    press = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=PickerLayout(SIZE).home_button.center)
+    shown, tracks, night = [], broadcast.render_picker, TitleView.render
+    monkeypatch.setattr(broadcast, "render_picker", lambda *a: shown.append("tracks") or tracks(*a))
+    monkeypatch.setattr(TitleView, "render", lambda *a: shown.append("title") or night(*a))
+    race = [[ENTER], [], [pygame.K_t], []] if race_waits else []
+    last = window(monkeypatch, tmp_path, Title(), [[DOWN], [ENTER], [], *race, press, [], [], [ESC]])
+    assert last is None and shown[-1] == "title" and "tracks" in shown           # and a race that waited is closed
+
+
 def test_tracks_and_escape_go_there_and_back(monkeypatch, tmp_path):
     title = Title()
     seen = []

@@ -16,6 +16,7 @@ python -m pytest -m "not slow"                       # skip the full closed-loop
 python -m pytest tests/simple/test_points.py -k pieces   # one file / one test
 python simulate.py                                   # the title screen: LIVE (the real car: only the user) or TRACKS
 python simulate.py --track board:2001 --params params/classic_out30.json
+python simulate.py --phone                           # with a page for the phone
 python -m sim.run --track random:7                   # one 120 s headless race
 python drive.py --video <fpv.mp4>                    # the driver on a recorded video -> output/
 python -m tools.replay_stats --video output/car_X_original.mp4 --params params/classic_out30.json --commands output/car_X.csv
@@ -124,6 +125,10 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   `core/car_link.py` and reads the video through `core/stream.py`: GStreamer (about 105 ms), else
   FFmpeg (about 225 ms). `CAR_READER=ffmpeg` forces FFmpeg. `python -m tools.camera_latency --compare`
   measures the readers on the car's WiFi.
+- `phone.py` serves the phone's page (`phone_page/`, `--phone`). Its threads never touch the program: the window's loop calls
+  `Phone.update_title`, `update_tracks` or `update_drive` once a frame. `phone_screens.py` says what the page shows of each screen, with the
+  window's own words and numbers (`broadcast.py`), and carries out the buttons with the keys' own actions. `invitation.py` draws the
+  code to scan. `python -m tools.phone_opening` makes the page's moving night pictures.
 - `laps.py` counts the real car's laps for that window, in a process of its own (`LapWatch`), by the car's place on its
   board; on an unknown board by its turning. `place.py` finds that place: it fits the lines the camera sees on the
   traced boards. Neither steers the car.
@@ -138,7 +143,7 @@ git-ignored, so tests must not depend on it.
 
 - Work happens on issue branches with PRs into `bnaya` (not `main`). Commit messages read
   `fix: ... (#<issue>)` / `feat: ...` / `data: ...`.
-- Design docs and plans live in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+- Design docs live in `docs/superpowers/specs/`.
 - Keep repo docs professional.
 - Comments and docstrings explain *why* and give the measurement behind a constant (date,
   method). Keep that style when changing tuned values.

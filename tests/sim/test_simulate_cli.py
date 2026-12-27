@@ -54,7 +54,7 @@ def test_no_track_opens_the_picker_and_track_starts_a_race(monkeypatch):
     from sim.session import Session
 
     calls = []
-    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None: calls.append((make, picker, session)))
+    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None, phone=None: calls.append((make, picker, session)))
     assert simulate.main([]) == 0
     make, picker, session = calls[-1]
     assert session is None and isinstance(picker, TrackPicker)
@@ -92,7 +92,7 @@ def test_the_title_comes_first_and_its_live_drives_with_the_default_driver(monke
         latest = lambda self: "a picture"
         close = lambda self: None
 
-    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None: titles.append(title))
+    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None, phone=None: titles.append(title))
     monkeypatch.setattr(simulate, "CarCamera", Camera)
     monkeypatch.setattr(simulate, "CarLink", Link)
     monkeypatch.setattr(car_session, "CarSession", Car)
@@ -124,7 +124,7 @@ def test_the_simulator_and_the_car_drive_with_the_same_settings(monkeypatch, tmp
     from sim import broadcast, car_session, run as headless
 
     seen = {}
-    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None: seen.update(window=make("oval").params))
+    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None, phone=None: seen.update(window=make("oval").params))
     assert simulate.main([]) == 0
 
     class Camera:
@@ -142,7 +142,7 @@ def test_the_simulator_and_the_car_drive_with_the_same_settings(monkeypatch, tmp
     monkeypatch.setattr(simulate, "CarLink", Link)
     monkeypatch.setattr(car_session, "CarSession", car_window)
     monkeypatch.setattr(car_session, "lens_for_car", lambda: (None, None))
-    monkeypatch.setattr(broadcast, "run_window", lambda session: None)
+    monkeypatch.setattr(broadcast, "run_window", lambda session, phone=None: None)
     assert simulate.main(["--car"]) == 0 and seen["measure"] is False
     assert simulate.main(["--car", "--measure-camera"]) == 0 and seen["measure"] is True
 
@@ -171,7 +171,7 @@ def test_a_race_in_the_window_is_long_enough_for_a_few_laps(monkeypatch, tmp_pat
     from sim import broadcast
 
     made = []
-    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None: made.append(session))
+    monkeypatch.setattr(broadcast, "run_app", lambda make, picker, session=None, title=None, phone=None: made.append(session))
     assert simulate.main(["--track", "oval"]) == 0
     assert made[-1].sim.race_seconds >= 300.0
     (tmp_path / "s.json").write_text('{"noise_std": 1.0}')               # a file that does not say it keeps it

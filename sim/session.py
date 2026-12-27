@@ -43,6 +43,10 @@ class Held:
     left: bool = False
     right: bool = False
 
+    def with_too(self, other: "Held") -> "Held":
+        """The keys held here or there (the keyboard and the phone)."""
+        return Held(self.faster or other.faster, self.slower or other.slower, self.left or other.left, self.right or other.right)
+
 
 class ManualControl:
     """Manual driving: W / S move a speed setting that stays when released (like a
