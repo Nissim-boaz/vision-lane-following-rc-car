@@ -9,7 +9,7 @@ Builds on: [2026-12-04-core-controls-design.md](2026-12-04-core-controls-design.
 
 ## Intent
 
-The car is scored on laps completed in 1 minute without leaving the track, and the goal is
+What counts is laps completed in 1 minute without leaving the track, and the goal is
 as many laps as possible. Fast laps come from tuning: look-ahead distances, steering gain
 and how fast to take each kind of turn. Tuning on the real car is slow, risky and
 limited to the tracks we happen to have, so it is done in a simulation.
@@ -80,8 +80,8 @@ lets us develop and check the driver before the real car is available.
   about 30 s of CPU for the driver alone. Rendering must stay well below that, and the tuner
   runs races in parallel processes (the development laptop has 16 logical cores).
 - Video delay over WiFi is about 0.1 s or more (lane-following spec).
-- Source material (not in git; in the user's Downloads folder): the project brief
-  `I2SE_Exe4.docx.pdf` (page 1 has a top-down photo of the mat), `demo1.mp4` (third person,
+- Source material (not in git; in the user's Downloads folder): a top-down photo of the
+  mat, `demo1.mp4` (third person,
   dark mat), `demo2.mp4` (third person, white board), and the four FPV videos. Claude traces
   the layouts from these by script, looking at the images; no tracing tool is built.
   Committed to git (Claude's call): the traced track JSON files and one small backdrop
@@ -89,7 +89,7 @@ lets us develop and check the driver before the real car is available.
 - **One camera for every track** (Claude's call): our car has one camera, so every
   simulated track is rendered with the same camera, equal to the `dark_mat` calibration,
   and the driver always runs with `camera="dark_mat"`. The `white_board` calibration came
-  from `4.mp4`, which may be another group's camera, so it is not used by the simulator.
+  from `4.mp4`, which may be another car's camera, so it is not used by the simulator.
 - Track widths: the dark mat road is drawn 32 cm wide (the `driver/params.py` estimate).
   The white board road is drawn 18 cm wide (same file's estimate from `4.mp4`). Random A0
   tracks pick a width between 15 and 30 cm (Claude's call: a loop with real turns does not
@@ -226,7 +226,7 @@ visible, the tuner writes the `SimParams` it used next to the tuned parameters
   `driver.params._estimated_calibration` (height, focal length, horizon row), so with
   matching numbers the driver's bird's-eye view of a simulated frame is geometrically
   correct.
-- **Above the horizon:** a backdrop strip cut from real FPV frames of the lecture hall (the
+- **Above the horizon:** a backdrop strip cut from real FPV frames of the hall (the
   upper part of a frame, without people), repeated around 360° and shifted with the car's
   heading. A soft blend at the horizon line.
 - **Realism effects** (each a `SimParams` value, on by default, off for tests that need a
@@ -249,7 +249,7 @@ visible, the tuner writes the `SimParams` it used next to the tuned parameters
 - **Off-track** (Claude's call, strict, matching "stay in the lane"): any corner of the car
   footprint is beyond the outer side of an edge line. The road here is everything between
   the two edge lines; the dashed line splits it into two lanes, but the driver follows the
-  road center and the course races one car at a time.
+  road center and one car races at a time.
 - What happens after an off-track depends on the mode:
   - **broadcast window:** a short "OFF TRACK" banner, the counter goes up, and the car is put
     back on the centerline at the nearest point, stopped (Claude's call: like a marshal, so

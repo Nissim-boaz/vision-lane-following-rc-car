@@ -70,7 +70,7 @@ class SimParams:
     texture_px_per_cm: float = 16.0     # the camera is low: the floor near the car needs detail
 
     # --- scene above the horizon (only for the eye; the driver looks at the floor) ---
-    backdrop: str = "stadium"           # "stadium" (drawn, moving) or "hall" (photo of the lecture hall)
+    backdrop: str = "stadium"           # "stadium" (drawn, moving) or "hall" (photo of a hall)
 
     # --- realism effects ---
     effects: bool = True

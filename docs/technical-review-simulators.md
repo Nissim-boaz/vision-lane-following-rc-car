@@ -12,7 +12,7 @@ It is small, because the driver sees little more than a flat floor.
 2. **Move like the car:** a turning circle of 11 cm to the right and 15.5 cm to the left, a slow motor, and a delay of about
    0.25 s from a picture to the wheels.
 3. **Run many races quickly,** without a window. A search over the driver's parameters needs thousands of them.
-4. **Be easy to install** on a student's laptop, without a strong graphics card.
+4. **Be easy to install** on an ordinary laptop, without a strong graphics card.
 5. **Call the driver directly** in Python, so that the car and the simulator run the same code.
 
 ## The candidates

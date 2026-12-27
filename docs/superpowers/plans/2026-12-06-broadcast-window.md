@@ -21,7 +21,7 @@
 - Manual ramps: speed setting 2 % per frame while `W`/`S` is held (stays when released); wheel 4 per frame toward 0/100 while `A`/`D` is held, back toward 50 at 4 per frame when released.
 - `ESC` opens/closes the menu, never quits. Menu items, in order: `Resume`, `Restart`, `Next track`, `Quit`.
 - Colours: asphalt grey `#2b3140`, curb red `#d8363a`, white, lane yellow `#ffd23f`.
-- Repo text in English, professional tone (no course references).
+- Repo text in English, professional tone.
 
 ## Review Focus
 

@@ -93,8 +93,8 @@ class CameraYaw:
     lock's frames dropped 33 of 46,569 good matches (the controller fills them in); at 0.05, frames
     of the car being lifted by hand (run 202324, 38.0-38.6 s) added up to 39 deg to its lock.
     max_deg_s 250: real rates reach 100-120 deg/s at 15 % and 140-175 deg/s in reverse at full lock;
-    the commands of a corner turn are at most ~25 deg/s (at that day's speeds; since then a U-turn of
-    step 15 turned at 130, see uturn_done_one_edge_then_deg in driver/params.py)."""
+    the commands of a corner turn are at most ~25 deg/s (at that day's speeds; the fastest U-turn since
+    then turned at 130)."""
 
     def __init__(self, calibration: Calibration, deg_px: float = 0.2, min_response: float = 0.2,
                  max_deg_s: float = 250.0, max_gap_s: float = 2.0):

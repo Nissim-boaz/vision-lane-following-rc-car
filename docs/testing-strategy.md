@@ -18,7 +18,7 @@ python -m pytest                    # everything, about 5-10 minutes
 python -m pytest -m "not slow"      # without the full races
 ```
 
-- 103 files, about 1400 test functions, 2105 tests with their parameters. None fails.
+- 103 files, about 1400 test functions, 2088 tests with their parameters. None fails.
 - Tests draw their own roads, so they need no video files, and the expected answer is known exactly: the lane center, the angle
   of a corner, the distance to a line.
 - A test is written before its fix, and must fail without it. For a fault from a real drive the test rebuilds that moment.
@@ -51,7 +51,7 @@ A replay cannot show where the car would have gone with other commands. That is 
 - Every drive is recorded, and filmed by a phone from above. `tools/phone_path.py` works out the car's true path on
   the mat from the film, in cm, so "over the line by 1.2 cm at the second U-turn" is a measurement and not an impression.
 - A fault is first explained from the recording and then rebuilt in the simulator. Then it is fixed, and the fix goes through levels 1 to 4.
-- The first run on the car was with the wheels in the air. The steps are in the README ("First run"), for the next car or a changed
+- The first run on the car was with the wheels in the air. The steps are in the [user guide](user-guide.md#before-the-first-drive), for the next car or a changed
   packet.
 
 ## When a change is accepted

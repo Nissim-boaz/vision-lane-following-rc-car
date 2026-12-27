@@ -1,4 +1,4 @@
-# Wheel as a percent, like the assignment (small change)
+# Wheel as a percent (small change)
 
 Date: 2026-12-06
 Status: approved in conversation (user chose option 1)
@@ -6,10 +6,9 @@ Supersedes: the "Wheel: 0–180" section of [2026-12-04-core-controls-design.md]
 
 ## Why
 
-The assignment shows `Wheel: 55%` and explains it as "a bit right of forward". Our 0–180
-scale with `Wheel: 99° (55%)` worked, but the user prefers the assignment's own scale so
-that what we draw reads exactly like the assignment's example, before the simulator is
-built on top of it.
+`Wheel: 55%` reads at once as "a bit right of forward". The 0–180 scale with
+`Wheel: 99° (55%)` worked, but the user prefers one plain number on the picture and in the
+code, before the simulator is built on top of it.
 
 ## Decision
 
@@ -24,9 +23,9 @@ built on top of it.
 
 ## Approaches considered
 
-1. 0–100 with above 50 = right, matching the assignment (chosen by the user).
-2. 0–100 with 0 = right and 100 = left (the user's first idea): rejected because it reads
-   opposite to the assignment's example.
+1. 0–100 with above 50 = right (chosen by the user).
+2. 0–100 with 0 = right and 100 = left (the user's first idea): rejected because more
+   to the right should be a larger number.
 
 ## Not changing
 

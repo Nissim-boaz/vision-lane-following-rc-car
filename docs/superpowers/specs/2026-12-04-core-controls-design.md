@@ -19,7 +19,7 @@ same controller can drive the simulation and the real car without changes.
 
 ## Non-goals
 
-- Reverse driving (not required by the assignment).
+- Reverse driving.
 - Physical units (real degrees, m/s): unknown until the car is measured; can be
   added later as a calibration table.
 - Perception or control logic: this module only defines the data, not the driving.
@@ -37,7 +37,7 @@ same controller can drive the simulation and the real car without changes.
   *(Interpretation of "clockwise" is Claude's call; flipping it is one constant.)*
 - It is a scale, not real wheel degrees (the physical wheels turn far less), so the
   name is `wheel`, not `angle_deg`.
-- The overlay shows both forms to match the assignment's example, e.g.
+- The overlay shows both forms, e.g.
   `Wheel: 99° (55%)`, where `percent = wheel / 180 * 100`.
 
 ### Speed: 0–100 %
@@ -45,7 +45,7 @@ same controller can drive the simulation and the real car without changes.
 - `speed` is a number from 0 to 100. 0 = stopped, 100 = the calibrated max speed.
 - No reverse.
 
-### Mapping to the car (from the course starter script)
+### Mapping to the car (from the starter script)
 
 | Value | Packet byte | Mapping |
 |---|---|---|
@@ -67,7 +67,7 @@ Values outside the ranges are clamped, never wrapped.
 - Command rate: 20 Hz (the starter's heartbeat rate).
 - Frame size: 640 × 360.
 - CSV log columns: `time, frame, wheel, speed, center_offset`, one row per original
-  video frame. The first four are the assignment's required columns, in its order.
+  video frame.
 - `center_offset` (user's idea; units are Claude's call): where the detected lane
   center is relative to the middle of the image, from −1 (left edge) through 0
   (middle) to +1 (right edge). Resolution-independent, so sim and real logs compare
@@ -78,9 +78,9 @@ Values outside the ranges are clamped, never wrapped.
 
 1. **Percent units everywhere, converted to bytes at the edge (chosen, with wheel as
    0–180).** The simulation and controller stay independent of the specific car, and
-   the units match the assignment's overlay.
+   the overlay shows the same units.
 2. **Raw packet bytes everywhere.** Rejected: ties the simulation and controller to one
-   car's protocol and is unreadable for non-CS students.
+   car's protocol and is hard to read.
 3. **Physical units (degrees, m/s).** Rejected for now: needs measurements we don't have yet.
 
 ## Layout
