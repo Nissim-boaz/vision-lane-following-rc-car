@@ -201,7 +201,7 @@ class TitleView:
         if run is not None:
             self._name(screen, run)
             for i in range(len(CHOICES)):
-                self._draw_plate(screen, i, run)
+                self._draw_plate(screen, i)
             self._lines(screen, run)
 
     def _scene(self, screen: pygame.Surface, run: float) -> None:
@@ -240,11 +240,15 @@ class TitleView:
             w, h = picture.get_size()
             screen.blit(picture, at, (0, 0, round(w * part), h))
 
-    def _draw_plate(self, screen: pygame.Surface, i: int, run: float) -> None:
+    def shown(self, i: int) -> float:
+        """How far plate i has slid in: 0 before it comes, 1 when it stands."""
+        begin, long, later = PLATES_S
+        return 0.0 if self.title.run_s is None else min(1.0, max(0.0, (self.title.run_s - begin - i * later) / long))
+
+    def _draw_plate(self, screen: pygame.Surface, i: int) -> None:
         """The plate of choice i: it slides in from the left, stands out when selected, and LIVE has a beating
         red light and says when the car is being connected to."""
-        begin, long, later = PLATES_S
-        x = min(1.0, max(0.0, (run - begin - i * later) / long))
+        x = self.shown(i)
         if x <= 0:
             return
         layout, u, on = self.layout, self.layout.u, i == self.title.selected

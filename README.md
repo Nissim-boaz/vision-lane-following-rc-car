@@ -39,7 +39,7 @@ turn it asks for. And the tightest turns are hardly wider than the car's own tur
 - a driver that turns each camera frame into a steering value and a speed
 - a simulator, as close as possible to the real car and its video, that runs the same driver
 - a window that connects the driver to the real car, shows what it sees, and records the drive
-- a web page that starts, stops and shows the drive on a phone
+- a web page that shows all of it on a phone and controls it from there
 - tools that tune the driver, compare versions of it, and measure the real car
 
 **Out of scope:** racing in reverse (the car backs up only to find a lost road), obstacles, other cars on the track, and a map of
@@ -132,12 +132,12 @@ any time. Before the very first drive, follow [this short check](docs/user-guide
 ## On the phone
 
 <p align="center">
-  <img src="docs/images/phone.png" alt="The page on a phone: the live picture, the laps, and large START and STOP buttons" width="260">
+  <img src="docs/images/phone.png" alt="The page on a phone held sideways: the title with LIVE and TRACKS, and a drive on the whole screen" width="820">
 </p>
 
-Run `python simulate.py --phone` and scan the code in the corner of the window. There is nothing to install: it is a web page that the
-program serves itself. It shows the live picture with the lane center, the laps and their times, and has large buttons to start, stop,
-record and restart. It works in the simulator and with the real car, on a phone that is on the same network as the computer.
+Run `python simulate.py --phone` and scan the code on the title screen. There is nothing to install: it is a web page that the program
+serves itself. It opens with the same start lights, and everything can be done from it: choose LIVE or a track, watch the drive on the
+whole screen, switch between Auto and Manual, steer with two thumbs, and stop. The phone has to be on the same network as the computer.
 The car's WiFi takes one device only, so with the real car the phone joins the computer's own hotspot ([more](docs/user-guide.md#on-the-phone)).
 
 ## How it works

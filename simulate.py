@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     ap.add_argument("--record", action="store_true", help="save original video, overlay video and CSV")
     ap.add_argument("--out-dir", default="output", help="where recordings go (default: output)")
     ap.add_argument("--phone", action="store_true",
-                    help="also serve a page for a phone on the same network: the picture, the laps, START and STOP")
+                    help="also serve a page that shows and does all of this on a phone on the same network")
     args = ap.parse_args(argv)
 
     if args.car and (args.track is not None or args.seed is not None or args.sim_params is not None):

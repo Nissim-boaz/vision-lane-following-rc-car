@@ -46,7 +46,7 @@ the track (the driver has to manage a track it has never seen).
 | F14 | Search the driver's parameters automatically, and compare sets of them on tracks the search did not see | `tests/sim/test_search.py`, `tests/sim/test_benchmark.py` |
 | F15 | One opening screen leads to the real car (LIVE) and to the simulated tracks (TRACKS) | `tests/sim/test_title.py`, `tests/sim/test_simulate_cli.py` |
 | F16 | Make a track of the simulator from a photo of a real board, taken from above | `tests/sim/test_photo_track.py`, `tests/sim/test_photo_import.py`, `tests/sim/test_photo_view.py` |
-| F17 | A page for a phone's browser: the live picture with the lane center, the laps, and buttons that start, stop, record and restart. In the simulator and on the real car | `tests/sim/test_phone.py` |
+| F17 | A page for a phone's browser with the program's screens: the title, the tracks, and the drive with its live picture, Auto and Manual, driving by hand and STOP. In the simulator and on the real car. A car that the phone drives by hand stops when the phone goes silent | `tests/sim/test_phone.py` |
 
 ## 4. Safety requirements
 

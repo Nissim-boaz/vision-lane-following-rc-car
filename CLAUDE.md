@@ -125,8 +125,10 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   `core/car_link.py` and reads the video through `core/stream.py`: GStreamer (about 105 ms), else
   FFmpeg (about 225 ms). `CAR_READER=ffmpeg` forces FFmpeg. `python -m tools.camera_latency --compare`
   measures the readers on the car's WiFi.
-- `phone.py` serves the phone's page (`phone.html`, `--phone`). Its threads never touch the session: the window's loop calls
-  `Phone.update` once a frame, which carries out the buttons with the keys' own actions (`press`).
+- `phone.py` serves the phone's page (`phone_page/`, `--phone`). Its threads never touch the program: the window's loop calls
+  `Phone.update_title`, `update_tracks` or `update_drive` once a frame. `phone_screens.py` says what the page shows of each screen, with the
+  window's own words and numbers (`broadcast.py`), and carries out the buttons with the keys' own actions. `invitation.py` draws the
+  code to scan. `python -m tools.phone_opening` makes the page's moving night pictures.
 - `laps.py` counts the real car's laps for that window, in a process of its own (`LapWatch`), by the car's place on its
   board; on an unknown board by its turning. `place.py` finds that place: it fits the lines the camera sees on the
   traced boards. Neither steers the car.

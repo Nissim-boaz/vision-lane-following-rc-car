@@ -1,0 +1,205 @@
+/* The colors are the program window's (sim/look.py); --lean is the slant of its letters and plates (sim/lettering.py). */
+:root {
+  --night: #0a0b11; --asphalt: #2b3140; --panel: #232937; --panel-2: #3a4254; --ink: #1d2230;
+  --lane: #ffd23f; --curb: #d8363a; --muted: #c9d0dd; --good: #50c86e; --warn: #ffa01e; --turn: #50a0ff;
+  --glass: rgb(35 41 55 / .72); --lean: .2;
+  --left: max(12px, env(safe-area-inset-left)); --right: max(12px, env(safe-area-inset-right));
+  --over: max(10px, env(safe-area-inset-top)); --under: max(12px, env(safe-area-inset-bottom));
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--night); color: #fff; font: 600 15px/1.25 "Segoe UI", system-ui, sans-serif;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+button {
+  border: 0; border-radius: 10px; background: var(--panel-2); color: #fff; font: inherit; padding: 0;
+  display: grid; place-items: center; touch-action: manipulation;
+}
+button:active { filter: brightness(1.35); }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+h2 { font-size: 24px; }
+
+main { position: fixed; inset: 0; display: none; }
+[data-screen=title] #title, [data-screen=drive] #drive { display: block; }
+[data-screen=tracks] #tracks { display: flex; }
+
+/* --- the start lights --------------------------------------------------------------------- */
+#lights { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: var(--night); }
+.starting #lights { display: grid; }
+#lights div { display: flex; gap: min(5vw, 26px); padding: min(5vw, 26px); border-radius: 99px; background: var(--ink); }
+#lights i { width: min(11vw, 56px); aspect-ratio: 1; border-radius: 50%; background: #341214; }
+#lights i.on { background: radial-gradient(circle at 38% 34%, #ff8a80, #ff2c28 55%); box-shadow: 0 0 34px 8px rgb(255 44 40 / .75); }
+
+/* --- the title ------------------------------------------------------------------------------ */
+#night img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#night::after {         /* darker where the words are */
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(rgb(10 11 17 / .82), rgb(10 11 17 / .35) 34%, transparent 46% 58%, rgb(10 11 17 / .88) 86%);
+}
+h1 { position: absolute; left: 6vw; top: calc(var(--over) + 5svh); width: min(88vw, 52svh); font-size: 0; }
+h1 img { display: block; width: 100%; }
+h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
+#choices { position: absolute; left: 5vw; right: 5vw; bottom: calc(var(--under) + 58px); display: grid; gap: 14px; }
+.plate {                /* leans like the letters */
+  --high: 74px; height: var(--high); border-radius: 0; background: rgb(29 34 48 / .86);
+  clip-path: polygon(calc(var(--lean) * var(--high)) 0, 100% 0, calc(100% - var(--lean) * var(--high)) 100%, 0 100%);
+  display: flex; align-items: center; gap: 12px; padding: 0 30px; text-align: left; color: var(--muted);
+}
+.plate img { height: 31px; }
+.plate i { width: 14px; aspect-ratio: 1; border-radius: 50%; background: var(--curb); animation: beat 1.3s ease-in-out infinite; }
+.plate span { margin-left: auto; padding-right: 10px; }
+.plate.on { background: var(--lane); color: var(--ink); }
+.plate.on img { filter: brightness(.14); }
+@keyframes beat { 50% { opacity: .25; } }
+#message { position: absolute; left: 5vw; right: 5vw; bottom: calc(var(--under) + 6px); min-height: 40px; color: var(--lane); }
+
+/* lights out: the night comes up, the name is laid from left to right, the plates slide in (as sim/title_view.py) */
+#title.go #night { animation: rise .25s linear both; }
+#title.go h1 { animation: lay .5s .1s linear both; }
+#title.go .plate { animation: slide .35s .45s cubic-bezier(0, .55, .45, 1) both; }
+#title.go .plate + .plate { animation-delay: .55s; }
+@keyframes rise { from { opacity: 0; } }
+@keyframes lay { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes slide { from { transform: translateX(-110vw); } }
+
+/* --- the tracks ------------------------------------------------------------------------------ */
+#tracks { flex-direction: column; background: var(--asphalt); padding: var(--over) var(--right) 0 var(--left); }
+#tracks header { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
+#home { width: 44px; height: 44px; }
+#note { color: var(--lane); }
+#note:not(:empty) { padding-bottom: 10px; }
+#cards {
+  flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 14px;
+  align-content: start; padding: 2px 2px calc(var(--under) + 12px); touch-action: pan-y;
+}
+.card { background: var(--panel); border-radius: 12px; padding: 8px; box-shadow: 0 4px 12px rgb(0 0 0 / .4); }
+.card > button { display: block; width: 100%; background: none; text-align: left; border-radius: 6px; }
+.card img, .card .none { display: block; width: 100%; aspect-ratio: 9 / 5; border-radius: 4px; background: var(--panel-2); }
+.card b { display: block; margin-top: 6px; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card div:not(.none) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px; }
+.card div button { height: 36px; font-size: 13px; }
+.card div .on { background: var(--lane); color: var(--ink); }
+.busy .card { opacity: .4; }
+
+/* --- the drive: upright, the picture in the middle and everything around it ------------------------- */
+#drive { touch-action: none; }
+#drive > * { position: absolute; }
+#live { left: 0; width: 100%; top: calc(var(--over) + 122px); aspect-ratio: 16 / 9; object-fit: cover; }
+#around { inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.45); transform: scale(1.15); }
+#live:not([src]), #around:not([src]) { visibility: hidden; }
+
+#top { left: var(--left); top: var(--over); display: flex; gap: 10px; align-items: center; }
+#menu_button { width: 46px; height: 40px; background: var(--panel); }
+#mode { display: flex; padding: 3px; border-radius: 20px; background: var(--panel-2); }
+#mode button { height: 34px; padding: 0 15px; border-radius: 17px; background: none; color: var(--muted); font-weight: 700; }
+[data-mode=auto] #auto, [data-mode=manual] #manual { background: var(--lane); color: var(--ink); }
+#rec { display: none; padding: 9px 12px 9px 30px; border-radius: 8px; background: var(--glass); position: relative; }
+#rec::before { content: ""; position: absolute; left: 11px; top: 12px; width: 13px; aspect-ratio: 1; border-radius: 50%; background: var(--curb); }
+.recording #rec { display: block; }
+
+#facts { left: var(--left); right: var(--right); top: calc(var(--over) + 50px); display: grid; justify-items: center; gap: 6px; pointer-events: none; }
+#chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#chips span, #doing { padding: 5px 9px; border-radius: 7px; background: var(--glass); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#doing { display: none; align-items: center; justify-content: center; gap: 7px; min-width: 150px; }
+#doing i { width: 12px; aspect-ratio: 1; border-radius: 50%; border: 1.5px solid #fff; }
+#doing[data-color=good] i { background: var(--good); } #doing[data-color=warn] i { background: var(--warn); }
+#doing[data-color=bad] i { background: var(--curb); } #doing[data-color=turn] i { background: var(--turn); }
+
+#side { left: var(--left); right: var(--right); top: calc(var(--over) + 132px + 56.25vw); display: flex; gap: 12px; align-items: flex-start; }
+#map { display: none; position: relative; width: 44vw; border: 2px solid #fff; border-radius: 6px; overflow: hidden; }
+#map img, #map svg { display: block; width: 100%; }
+#map svg { position: absolute; inset: 0; height: 100%; }
+#map polyline { fill: none; stroke: var(--lane); stroke-width: 3; vector-effect: non-scaling-stroke; }
+#map i { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--curb); border: 2px solid #fff; }
+#battery { display: none; position: relative; padding: 5px; width: 58px; height: 28px; border: 2px solid var(--muted); border-radius: 6px; background: var(--glass); gap: 3px; }
+#battery::after { content: ""; position: absolute; right: -6px; top: 7px; width: 4px; height: 10px; border-radius: 0 2px 2px 0; background: currentColor; }
+#battery i { flex: 1; }
+#battery i.on { background: var(--bar); }
+#tools { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+#tools button { height: 48px; background: var(--glass); font-size: 11px; align-content: center; gap: 1px; }
+#tools button svg { width: 19px; height: 19px; stroke-width: 2.2; }
+#record svg { fill: var(--curb); stroke: none; }
+.recording #record, .viewing #view, .paused [data-tap=pause] { box-shadow: inset 0 0 0 2px var(--lane); }
+#bump, #full { display: none; }
+.simulator #bump { display: grid; }
+.can_fill #full { display: grid; }
+
+#above { display: none; left: 8px; top: calc(var(--over) + 130px); height: 34vw; border: 2px solid #fff; }
+.viewing #above[src] { display: block; }
+#banners { left: 0; right: 0; top: calc(var(--over) + 122px + 28vw); transform: translateY(-50%); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#banners > * { padding: 8px 18px; border-radius: 9px; background: var(--curb); font-size: 21px; font-weight: 700; text-align: center; max-width: 88vw; }
+#banners .calm { background: var(--panel); }
+#banners button { background: var(--lane); color: var(--ink); pointer-events: auto; padding: 12px 22px; }
+
+.gauge { width: 100%; max-width: 100px; }
+.gauge .face { fill: var(--panel); }
+.gauge .ring { fill: none; stroke: #fff; stroke-width: 7; }
+.gauge .arc { fill: none; stroke: var(--panel-2); stroke-width: 9; transform: rotate(135deg); transform-origin: 75px 75px; }
+.gauge #arc { stroke: var(--lane); }
+.back #arc { stroke: var(--curb); }
+.gauge text { fill: #fff; font-weight: 700; font-size: 36px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.gauge .small { fill: var(--muted); font-size: 14px; }
+#steer, #throttle { bottom: calc(var(--under) + 78px); width: calc(50vw - var(--left) - 6px); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; justify-items: center; }
+#steer { left: var(--left); } #throttle { right: var(--right); }
+#steer .gauge, #throttle .gauge { grid-area: 1 / 1 / 2 / 3; }
+[data-hold] { visibility: hidden; width: 100%; height: 74px; border-radius: 14px; background: var(--panel); border: 2px solid var(--panel-2); touch-action: none; }
+[data-hold] svg { width: 40px; height: 40px; }
+[data-mode=manual] [data-hold] { visibility: visible; }
+[data-hold].held { background: var(--lane); color: var(--ink); filter: none; }
+#stop { left: var(--left); right: var(--right); bottom: var(--under); height: 66px; background: var(--curb); font-size: 28px; font-weight: 800; border-radius: 14px; touch-action: none; }
+
+#menu { inset: 0; display: none; place-items: center; background: rgb(0 0 0 / .6); }
+.menu #menu { display: grid; }
+#menu > div { width: min(360px, 86vw); max-height: 94svh; overflow-y: auto; padding: 14px 24px 22px; border-radius: 16px; background: var(--panel); text-align: center; }
+#items { display: grid; gap: 8px; margin-top: 12px; }
+#items button { height: 46px; font-size: 17px; }
+#items .on { background: var(--lane); color: var(--ink); }
+
+#lost { position: fixed; z-index: 10; left: 50%; top: calc(var(--over) + 46px); transform: translateX(-50%); display: none; padding: 9px 16px; border-radius: 9px; background: var(--curb); white-space: nowrap; }
+.offline #lost { display: block; }
+
+@media (orientation: portrait) and (max-height: 720px) {     /* a small phone, or the browser's own bars take the room */
+  #map { width: 36vw; }
+  #tools button { height: 40px; }
+  .gauge { max-width: 62px; }
+  #steer, #throttle { gap: 8px; bottom: calc(var(--under) + 64px); }
+  [data-hold] { height: 58px; }
+  #stop { height: 54px; }
+}
+
+/* --- the phone held sideways: the picture fills the screen, and everything lies on it as in the window --------- */
+@media (orientation: landscape) {
+  h1 { left: calc(var(--left) + 2vw); top: 7svh; width: min(46vw, 78svh); }
+  #night::after { background: linear-gradient(90deg, rgb(10 11 17 / .85), rgb(10 11 17 / .5) 38%, transparent 62%); }
+  #choices { left: var(--left); right: auto; width: min(50vw, 440px); bottom: calc(var(--under) + 6svh); gap: 10px; }
+  .plate { --high: min(66px, 17svh); }
+  .plate img { height: min(27px, 7.4svh); }
+  #message { left: auto; right: var(--right); bottom: var(--under); width: 40vw; min-height: 0; text-align: right; }
+
+  #around { display: none; }
+  #live { inset: 0; height: 100%; aspect-ratio: auto; object-position: 50% 78%; }     /* rather less sky than less road */
+  #facts { left: 260px; right: 190px; top: var(--over); }
+  #side { left: auto; top: var(--over); width: 164px; display: grid; justify-items: end; gap: 8px; }
+  #map { width: 164px; }
+  #tools { width: 100%; gap: 5px; }
+  #tools button { height: 42px; }
+  #above { left: var(--left); top: calc(var(--over) + 50px); height: calc(100svh - 210px); max-height: 220px; }
+  #banners { top: 47%; gap: 6px; }
+  #banners > * { font-size: 17px; padding: 6px 14px; }
+  #steer, #throttle { bottom: var(--under); width: auto; grid-template-columns: 76px 96px 76px; gap: 8px; align-items: end; }
+  #steer .gauge, #throttle .gauge { grid-area: 1 / 2; }
+  #steer .gauge { order: 0; }
+  [data-hold] { height: 88px; opacity: .92; }
+  [data-mode=auto] #steer { left: calc(var(--left) - 84px); }         /* without its arrows the gauge stands in the corner */
+  [data-mode=auto] #throttle { right: calc(var(--right) - 84px); }
+  #stop { left: 50%; right: auto; transform: translateX(-50%); width: calc(100vw - 2 * 290px); min-width: 104px; max-width: 160px; height: 52px; }      /* no larger: it lies on the road */
+}
+@media (orientation: landscape) and (max-width: 720px) {
+  #facts { left: 238px; right: 182px; }
+  #chips { gap: 4px; }
+  #chips span, #doing { font-size: 12px; padding: 4px 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

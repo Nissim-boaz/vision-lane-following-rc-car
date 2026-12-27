@@ -172,19 +172,25 @@ python simulate.py --phone                   # also with --car or --track
    - **The real car:** its WiFi takes one device only, and that is the computer. So connect the computer to the car, turn on
      `Mobile hotspot` in the settings of Windows, and connect the phone to that. If Windows refuses, connect the phone with a cable and
      turn on its USB tethering.
-2. Scan the code in the corner of the window, or type the address under it. It ends with a number that is new each time, so only
-   someone who sees the window can drive.
-3. Choose a track, or **LIVE**, on the computer. From there on the phone can do the rest.
+2. Scan the code on the title screen, or type the address under it. It is also the first card of the track screen, and with `--car` it is
+   in the menu (`ESC`). It ends with a number that is new each time, so only someone who sees the window can drive. While a phone is
+   connected the code is not shown.
+3. Choose **LIVE** or **TRACKS** and a track, on the phone or on the computer: both show the same screen.
+
+Hold the phone sideways, and the picture fills the screen (`Full` hides the browser's bars, on phones that allow it).
 
 | Button | |
 |---|---|
-| `START` | the computer drives (like `M`); after a race, a new one |
+| `Auto` / `Manual` | the computer drives, or you do (like `M`). Auto does not begin without the car's video |
+| the arrows, in Manual | left and right steer, up and down change the speed, which **stays** when released (like `W` `A` `S` `D`) |
 | `STOP` | stop at once (like `SPACE`) |
-| `Record` | start or stop recording (like `V`) |
-| `Restart` | restart the race; on the real car, count the laps from 0 again (like `R`) |
+| `Pause`, `Restart`, `Record`, `View`, `Bump` | like `P`, `R`, `V`, `I` and `B` |
+| the three lines | the menu (like `ESC`): the car stands while it is open |
 
-The keyboard works at the same time. When the phone loses the connection the page says so, and the car **drives on**: it is the computer
-that drives it. Keep someone near the keyboard.
+Saving and deleting tracks, and making one from a photo, are done on the computer.
+
+The keyboard works at the same time. When the phone loses the connection, or is put away, a car that it drives in Manual stops within
+about a second. In Auto the car **drives on**, because it is the computer that drives it: keep someone near the keyboard.
 
 If the page does not open: Windows asks once whether Python may use the network, so allow it, for public networks too. A network
 without internet can make the phone use its mobile data instead: turn that off. Some public WiFi networks do not let two devices talk to

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0a0b11">
+<title>The Amazing Race</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="wait">
+
+<!-- the start lights, before everything else -->
+<div id="lights"><div><i></i><i></i><i></i><i></i><i></i></div></div>
+
+<main id="title">
+  <picture id="night">
+    <source media="(orientation: landscape)" srcset="night_sideways.webp">
+    <img src="night_upright.webp" alt="The car on the track at night">
+  </picture>
+  <h1><img src="letters/amazing" alt="The Amazing"><img src="letters/race" alt="Race"></h1>
+  <div id="choices"></div>
+  <p id="message" role="status"></p>
+</main>
+
+<main id="tracks">
+  <header><button id="home" data-tap="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Choose a track</h2></header>
+  <p id="note" role="status"></p>
+  <div id="cards"></div>
+</main>
+
+<main id="drive">
+  <img id="around" alt="">
+  <img id="live" alt="What the car sees">
+
+  <div id="top">
+    <button id="menu_button" data-tap="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div id="mode" role="group" aria-label="Who drives">
+      <button id="auto" data-tap="auto">Auto</button><button id="manual" data-tap="manual">Manual</button>
+    </div>
+    <span id="rec">REC</span>
+  </div>
+  <div id="facts"><div id="chips"></div><div id="doing" role="status"><i></i><span></span></div></div>
+
+  <div id="side">
+    <div id="map"><img alt="The track from above"><svg viewBox="0 0 1 1" preserveAspectRatio="none"><polyline/></svg><i></i></div>
+    <div id="battery" role="img"><i></i><i></i><i></i><i></i></div>
+    <div id="tools">
+      <button data-tap="pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+      <button data-tap="restart"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.5-5.4M5 4v4h4"/></svg>Restart</button>
+      <button data-tap="record" id="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>Record</button>
+      <button data-tap="view" id="view"><svg viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>View</button>
+      <button data-tap="bump" id="bump"><svg viewBox="0 0 24 24"><path d="M13 3L6 13h5l-1 8 8-11h-6z"/></svg>Bump</button>
+      <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Full</button>
+    </div>
+  </div>
+  <img id="above" alt="What the driver sees from above">
+  <div id="banners"></div>
+
+  <div id="steer">
+    <button data-hold="a" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <svg class="gauge" viewBox="0 0 150 150" role="img" aria-label="Steering wheel">
+      <circle class="face" cx="75" cy="75" r="75"/>
+      <g id="wheel"><circle class="ring" cx="75" cy="63" r="34"/><path class="ring" d="M41 63h68M75 63v34"/><circle cx="75" cy="63" r="7" fill="#fff"/><circle cx="75" cy="25" r="5.5" fill="#d8363a"/></g>
+      <text id="wheel_text" class="small" x="75" y="125"></text>
+    </svg>
+    <button data-hold="d" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+  <button id="stop">STOP</button>
+  <div id="throttle">
+    <button data-hold="s" aria-label="Slower, and back"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+    <svg class="gauge" viewBox="0 0 150 150" role="img" aria-label="Speed">
+      <circle class="face" cx="75" cy="75" r="75"/>
+      <circle class="arc" cx="75" cy="75" r="62" pathLength="360" stroke-dasharray="270 360"/>
+      <circle class="arc" id="arc" cx="75" cy="75" r="62" pathLength="360" stroke-dasharray="0 360"/>
+      <text id="speed" x="75" y="84"></text><text id="speed_line" class="small" x="75" y="107"></text><text id="speed_end" class="small" x="101" y="133"></text>
+    </svg>
+    <button data-hold="w" aria-label="Faster"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+  </div>
+
+  <div id="menu"><div><h2>Paused</h2><div id="items"></div></div></div>
+</main>
+
+<div id="lost" role="alert">No connection to the computer</div>
+<script src="page.js"></script>
+</body>
+</html>

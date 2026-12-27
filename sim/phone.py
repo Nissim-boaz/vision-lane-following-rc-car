@@ -1,12 +1,12 @@
 """
-A page for the phone: the live picture, the laps, and START and STOP.
+A page for the phone: the whole program on a phone's screen, from the start lights to the drive.
 
-    python simulate.py --phone            # then scan the code in the window's corner
+    python simulate.py --phone            # then scan the code on the title screen
 
-The program serves the page itself, with Python's own web server. The phone has to be on a network with
+The program serves the page itself (sim/phone_page/), with Python's own web server. The phone has to be on a network with
 the computer. The car's WiFi takes one device only, so with the real car that is the computer's own hotspot, or a cable.
-The page only presses the window's keys: the window's loop calls Phone.update once a frame, and that is where a button is
-carried out, so the car obeys the phone exactly as it obeys the keyboard, with the same safety rules.
+Whatever is tapped waits here until the window's loop calls one of Phone.update_..., once a frame: only there does a
+button do something (sim/phone_screens.py), so the server's threads never touch the car.
 
 The address ends with a number that is new each time, so that nobody else on the network drives the car by chance.
 """
@@ -14,30 +14,45 @@ The address ends with a number that is new each time, so that nobody else on the
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
 
 from core.car_link import CAR_IP
 from driver.overlay import draw_on
-from sim.session import Action
+from sim.broadcast import driver_of, view_from_above
+from sim.lettering import plain, road
+from sim.phone_screens import (DriveScreen, Picture, TrackCards, jpeg, press_drive, press_title, press_tracks,
+                               title_screen)
+from sim.session import Held
+from sim.title import CHOICES
 
-PAGE = Path(__file__).with_name("phone.html")
+PAGE = Path(__file__).with_name("phone_page")
+FILES = {"": ("index.html", "text/html; charset=utf-8"), "style.css": ("style.css", "text/css; charset=utf-8"),
+         "page.js": ("page.js", "text/javascript; charset=utf-8"),
+         "night_upright.webp": ("night_upright.webp", "image/webp"), "night_sideways.webp": ("night_sideways.webp", "image/webp")}
 PORT = 8000
 HOTSPOT_IP = "192.168.137.1"         # what Windows calls itself on its mobile hotspot
-BUTTONS = ("start", "stop", "restart", "record")
+BUTTONS = {"live", "tracks", "back", "card", "kind", "new", "menu", "item", "stop", "auto", "manual", "restart", "record",
+           "view", "pause", "bump"}
 PICTURE_SIZE = (640, 360)
-PICTURE_FPS = 8.0           # the pictures share the WiFi card with the car's own video, so they are few and small
+PICTURE_FPS = 15.0          # the pictures share the WiFi card, and the computer, with the car's own video
 JPEG_QUALITY = 55
+VIEW_SIZE = (300, 400)      # what the driver sees from above
+PIECE = 32768               # bytes that are sent at once: in one go, 6 of 9 answers of 1.3 MB got stuck on Windows (2026-12-28), in
+                            # pieces none of 700
 SEEN_S = 10.0               # a phone that asked for something this recently is connected
 TAP_LIVES_S = 1.0           # a tap that waited longer (the window was busy) is dropped: the car must not start late
+HOLD_LIVES_S = 0.35         # a finger counts this long after the page last said that it is there, about every 0.1 s
+SILENT_S = 1.0              # a car that is driven by hand from the phone stops when the phone is silent for this long
 
 
 def phone_address() -> Optional[str]:
@@ -55,74 +70,39 @@ def phone_address() -> Optional[str]:
     return None if address.rsplit(".", 1)[0] == CAR_IP.rsplit(".", 1)[0] else address
 
 
-def press(session, button: str) -> None:
-    """Carry out one of the page's buttons with the actions of the keys.
-
-        start, stop, restart: leave the menu first, where the other keys do nothing
-        stop: like SPACE
-        start: nothing without the car's video; a new race if this one is over; end the pause; then Auto
-    """
-    if button == "record":
-        session.handle(Action.TOGGLE_RECORD)
-        return
-    if session.menu_open:
-        session.handle(Action.TOGGLE_MENU)
-    if button == "stop":
-        session.handle(Action.EMERGENCY_STOP)
-    elif button == "restart":
-        session.handle(Action.RESTART)
-    elif button == "start" and (session.has_track or not session.no_video):
-        if session.has_track and session.race_over:
-            session.handle(Action.RESTART)
-        if session.paused:
-            session.handle(Action.TOGGLE_PAUSE)
-        if session.mode == "manual":
-            session.handle(Action.TOGGLE_MODE)
+class Seen(NamedTuple):
+    """The newest frame, what the driver made of it, and its bird's-eye view."""
+    frame: np.ndarray
+    result: object
+    birdseye: object
 
 
-def status(session) -> str:
-    """What the car is doing, in a few words."""
-    if not session.has_track and session.no_video:
-        return "No video from the car"
-    if session.has_track and session.race_over:
-        return "Race over"
-    if session.menu_open or session.paused:
-        return "Paused"
-    if session.has_track and session.seconds_to_put_back is not None:
-        return "Off the road"
-    if session.mode == "auto":
-        return "Driving"
-    return "Driven by hand" if session.wanted.speed != 0 else "Stopped"
-
-
-def state_of(session) -> dict:
-    """What the page shows besides the picture. session None: the title or the track screen is open."""
-    if session is None:
-        return {"ready": False, "status": "Choose a track or LIVE on the computer"}
-    if session.has_track:
-        times = session.race.lap_times
-        laps, last, best = session.race.laps, times[-1] if times else None, session.best_lap
-    else:
-        counted = session.laps
-        laps, last, best = (counted.laps, counted.last_s, counted.best_s) if counted is not None else (None, None, None)
-    return {"ready": True, "status": status(session), "driving": status(session) == "Driving",
-            "laps": laps, "last": last, "best": best, "recording": session.recording,
-            "wheel": round(session.wanted.wheel), "speed": round(session.wanted.speed)}
+def _letters() -> Dict[str, bytes]:
+    """The title's lettering as PNG files: the game's name, and the name of each choice."""
+    pictures = {"amazing": plain("THE AMAZING", 84, (255, 255, 255)), "race": road("RACE", 300),
+                **{choice.key: plain(choice.name, 72, (255, 255, 255)) for choice in CHOICES}}
+    return {name: cv2.imencode(".png", picture)[1].tobytes() for name, picture in pictures.items()}
 
 
 class Phone:
-    """The page's server. Its threads answer the phone; only update, which the window's loop calls, touches the session."""
+    """The page's server. Its threads answer the phone; only update_..., which the window's loop calls, touches the program."""
 
     def __init__(self, port: int = PORT, host: str = ""):
         """Open the server on this port, or on a free one when it is taken. host "" answers the whole network."""
         self.code = f"{secrets.randbelow(10 ** 6):06d}"
-        self._lock = threading.Lock()
-        self._state = state_of(None)
-        self._step = None                                       # the newest frame and what the driver made of it
-        self._taps: List[Tuple[float, str]] = []
-        self._seen = -SEEN_S
-        self._picture_lock = threading.Lock()
-        self._picture: Tuple[float, Optional[bytes]] = (0.0, None)      # when it was made, and the JPEG
+        self.letters = _letters()
+        self._cards, self._drive = TrackCards(), DriveScreen()
+        self._by_hand = False                                   # a finger on the phone drives the car, or did last
+        self._lock = threading.Lock()                           # for what follows
+        self._state: dict = {"screen": "wait"}
+        self._pictures: Dict[str, bytes] = {}                   # the cards' and the map's, by name
+        self._seen: Optional[Seen] = None
+        self._taps: List[Tuple[float, str, int]] = []
+        self._fingers, self._fingers_t = "", 0.0                # the driving keys that are held (w, a, s, d), and since when
+        self._new_fingers = ""                                  # those that came since the last frame, also if gone again
+        self._asked = -SEEN_S
+        self._live_lock = threading.Lock()
+        self._live: Tuple[float, Optional[bytes]] = (0.0, None)      # the live picture: when it was made, and the JPEG
         self._address, self._address_t = None, -SEEN_S
         try:
             self._server = _Server((host, port), _Handler)
@@ -157,55 +137,104 @@ class Phone:
     @property
     def connected(self) -> bool:
         """Whether a phone has the page open."""
-        return time.monotonic() - self._seen < SEEN_S
+        return time.monotonic() - self._asked < SEEN_S
 
-    def update(self, session) -> None:
-        """Once a frame: carry out the buttons that were tapped, and take over what the page shows next.
-        session None: there is nothing to drive, and the taps are dropped."""
+    def update_title(self, title) -> None:
+        """Once a frame of the title screen: carry out what was tapped, and show the screen on the phone."""
+        for button, _ in self._take_taps():
+            press_title(title, button)
+        self._show(title_screen(title))
+
+    def update_tracks(self, picker, home: bool) -> bool:
+        """Once a frame of the track screen, the same. home: there is a screen to go back to. Returns True when the phone
+        goes back there."""
+        back = False
+        for button, i in self._take_taps():
+            back = press_tracks(picker, button, i) or back
+        self._show(*self._cards.screen(picker, home, draw=self.connected))
+        return back and home
+
+    def update_drive(self, session) -> Held:
+        """Once a frame of a drive, the same. Returns the driving keys that fingers hold on the phone. When the phone goes
+        silent while it drives the car by hand, the car stops: with the keyboard somebody still sits at the computer."""
+        for button, i in self._take_taps():
+            press_drive(session, button, i)
+            self._by_hand = self._by_hand or button == "manual"
+        with self._lock:
+            keys, self._new_fingers = self._new_fingers, ""
+            if time.monotonic() - self._fingers_t < HOLD_LIVES_S:
+                keys += self._fingers
+        self._by_hand = self._by_hand or bool(keys)
+        if self._by_hand and time.monotonic() - self._asked > SILENT_S:
+            self._by_hand = False
+            if session.mode == "manual" and session.wanted.speed != 0:
+                press_drive(session, "stop")
+        last = session.last
+        self._show(*self._drive.screen(session),
+                   seen=None if last is None else Seen(last.frame, last.result, driver_of(session).birdseye))
+        return Held("w" in keys, "s" in keys, "a" in keys, "d" in keys)
+
+    def _take_taps(self) -> List[Tuple[str, int]]:
+        """What was tapped since the last frame. Only STOP counts however late it comes."""
         with self._lock:
             taps, self._taps = self._taps, []
-        if session is not None:
-            for t, button in taps:
-                if button == "stop" or time.monotonic() - t < TAP_LIVES_S:
-                    press(session, button)
-        state, last = state_of(session), session.last if session is not None else None
-        step = (last.frame, last.result) if last is not None else None
+        return [(button, i) for t, button, i in taps if button == "stop" or time.monotonic() - t < TAP_LIVES_S]
+
+    def _show(self, state: dict, pictures: Iterable[Picture] = (), seen: Optional[Seen] = None) -> None:
+        """Hand this to the server's threads."""
         with self._lock:
-            self._state, self._step = state, step
+            self._state, self._pictures, self._seen = state, dict(pictures), seen
 
     # --- for the server's threads ---------------------------------------------------
 
-    def tap(self, button: str) -> bool:
-        """Remember a tapped button for the next update; False when there is nothing to drive."""
+    def tap(self, button: str, i: int) -> None:
+        """Remember a tapped button for the next frame. i: which card, kind or line of the menu."""
         with self._lock:
-            if self._state["ready"]:
-                self._taps.append((time.monotonic(), button))
-            return self._state["ready"]
+            self._taps.append((time.monotonic(), button, i))
+
+    def hold(self, keys: str) -> None:
+        """The driving keys that are held now, some of "wasd"."""
+        self._asked = time.monotonic()
+        with self._lock:
+            self._new_fingers += "".join(key for key in keys if key not in self._fingers)
+            self._fingers, self._fingers_t = keys, time.monotonic()
 
     def state(self) -> dict:
         """What the page shows now."""
-        self._seen = time.monotonic()
+        self._asked = time.monotonic()
         with self._lock:
             return self._state
 
-    def picture(self) -> Optional[bytes]:
-        """The newest picture with the driver's lane on it, as a JPEG; None when there is none. It is only made when a phone
-        asks, and waits so that there are at most PICTURE_FPS a second, however many phones ask."""
-        with self._picture_lock:
-            wait = self._picture[0] + 1 / PICTURE_FPS - time.monotonic()
+    def picture(self, name: str) -> Optional[bytes]:
+        """A card's picture or the map; None when it is not shown any more."""
+        with self._lock:
+            return self._pictures.get(name)
+
+    def live(self) -> Optional[bytes]:
+        """The newest frame with the road and the lane center drawn on it, as a JPEG; None when there is none. It is only made
+        when a phone asks, and waits so that there are at most PICTURE_FPS a second, however many phones ask."""
+        with self._live_lock:
+            wait = self._live[0] + 1 / PICTURE_FPS - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             with self._lock:
-                step = self._step
-            self._picture = (time.monotonic(), None if step is None else _jpeg(*step))
-            return self._picture[1]
+                seen = self._seen
+            self._live = (time.monotonic(), None if seen is None else _live_jpeg(seen))
+            return self._live[1]
+
+    def from_above(self) -> Optional[bytes]:
+        """What the driver sees from above, as a JPEG; None when there is nothing."""
+        with self._lock:
+            seen = self._seen
+        return None if seen is None else jpeg(view_from_above(seen.result, seen.birdseye, VIEW_SIZE), 70)
 
 
-def _jpeg(frame: np.ndarray, result) -> bytes:
-    """The frame at the page's size, with the road and the lane center drawn on it."""
-    small = cv2.resize(frame, PICTURE_SIZE, interpolation=cv2.INTER_AREA)
-    draw_on(small, result, (PICTURE_SIZE[0] / frame.shape[1], PICTURE_SIZE[1] / frame.shape[0]))
-    return cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
+def _live_jpeg(seen: Seen) -> bytes:
+    """The frame at the page's size, with the driver's road on it."""
+    h, w = seen.frame.shape[:2]
+    small = cv2.resize(seen.frame, PICTURE_SIZE, interpolation=cv2.INTER_AREA)
+    small = draw_on(small, seen.result, (PICTURE_SIZE[0] / w, PICTURE_SIZE[1] / h))
+    return jpeg(small, JPEG_QUALITY)
 
 
 class _Server(ThreadingHTTPServer):
@@ -215,43 +244,62 @@ class _Server(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """The page at /<code>, and under it: state (JSON), picture (JPEG), and the buttons (POST)."""
+    """The page at /<code>/, and under it its files, `state` (JSON), the pictures, and what is tapped and held (POST)."""
 
     protocol_version = "HTTP/1.1"       # the connection stays open, so STOP does not wait for a new one
     timeout = 20
 
     def _what(self) -> Optional[str]:
         """The part of the address after the code; None when the code is wrong."""
-        code, _, what = self.path.strip("/").partition("/")
+        code, _, what = self.path.lstrip("/").partition("/")
         return what if code == self.server.phone.code else None
 
-    def _answer(self, status_code: int, body: bytes = b"", kind: str = "text/plain") -> None:
-        """Send one answer, which the phone must not keep."""
+    def _answer(self, status_code: int, body: Optional[bytes] = b"", kind: str = "text/plain", keep: bool = False, **headers) -> None:
+        """Send one answer; body None: there is nothing to show now (503). keep: the phone may use it again."""
+        if body is None:
+            status_code, body = 503, b""
         self.send_response(status_code)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        for name, value in {"Content-Type": kind, "Content-Length": str(len(body)),
+                            "Cache-Control": "max-age=86400" if keep else "no-store", **headers}.items():
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        for at in range(0, len(body), PIECE):
+            self.wfile.write(body[at:at + PIECE])
 
     def do_GET(self) -> None:
         phone, what = self.server.phone, self._what()
-        if what == "":
-            self._answer(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if what is None:
+            self._answer(404)
+        elif not what and not self.path.endswith("/"):
+            self._answer(302, Location=f"/{phone.code}/")       # so that the page finds its files beside it
+        elif what in FILES:
+            name, kind = FILES[what]
+            self._answer(200, (PAGE / name).read_bytes(), kind, keep=kind == "image/webp")
         elif what == "state":
             self._answer(200, json.dumps(phone.state()).encode(), "application/json")
-        elif what == "picture":
-            picture = phone.picture()
-            self._answer(200, picture, "image/jpeg") if picture else self._answer(503)
+        elif what == "live":
+            self._answer(200, phone.live(), "image/jpeg")
+        elif what == "above":
+            self._answer(200, phone.from_above(), "image/jpeg")
+        elif what.startswith("letters/") and what[8:] in phone.letters:
+            self._answer(200, phone.letters[what[8:]], "image/png", keep=True)
+        elif what.startswith("picture/"):
+            self._answer(200, phone.picture(what[8:]), "image/jpeg", keep=True)
         else:
             self._answer(404)
 
     def do_POST(self) -> None:
-        what = self._what()
-        if what not in BUTTONS:
-            self._answer(404)
+        """tap/<button> or tap/<button>/<number>, and hold/<keys> ("-" when none is held)."""
+        what = self._what() or ""
+        tap, hold = re.fullmatch(r"tap/([a-z]+)(?:/(\d{1,4}))?", what), re.fullmatch(r"hold/([wasd]{1,4}|-)", what)
+        if tap and tap[1] in BUTTONS:
+            self.server.phone.tap(tap[1], int(tap[2] or 0))
+            self._answer(200)
+        elif hold:
+            self.server.phone.hold(hold[1].strip("-"))
+            self._answer(200)
         else:
-            self._answer(200 if self.server.phone.tap(what) else 409)
+            self._answer(404)
 
     def handle(self) -> None:
         """A phone that goes away in the middle of an answer is nothing to report."""
