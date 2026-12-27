@@ -153,6 +153,21 @@ def test_a_lost_picture_is_a_warning_and_the_lines_are_drawn(tmp_path):
     assert track.picture is None and warnings == ["its picture Lost.png is missing"]
 
 
+@pytest.mark.parametrize("content", [b"", b"not a picture"])
+def test_a_broken_picture_is_a_warning_too(tmp_path, content):
+    path = save(photo_track(), "Broken", tmp_path)
+    path.with_suffix(".png").write_bytes(content)
+    track, warnings = load(path)
+    assert track.picture is None and warnings == ["its picture Broken.png is missing"]
+
+
+def test_deleting_a_copied_file_leaves_the_first_one_its_picture(tmp_path):
+    path = save(photo_track(), "First", tmp_path)
+    (tmp_path / "copy.json").write_bytes(path.read_bytes())               # by hand: it names the first one's picture
+    delete(tmp_path / "copy.json")
+    assert load(path)[0].picture is not None and not (tmp_path / "copy.json").exists()
+
+
 @pytest.mark.parametrize("name", ["../secret.png", "C:/x.png", "a/b.png", "photo.exe", 5, ""])
 def test_a_picture_must_be_a_png_beside_its_track(tmp_path, name):
     path = save(photo_track(), "Odd", tmp_path)

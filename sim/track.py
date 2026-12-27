@@ -28,6 +28,15 @@ from core import car_specs
 SAMPLES_PER_SEGMENT = 50
 
 
+def picture_in(path: Union[str, Path]) -> Optional[np.ndarray]:
+    """The picture (BGR) in this file, upright as its EXIF says; None when there is none, or it cannot be read."""
+    try:
+        data = np.fromfile(str(path), np.uint8)                 # cv2.imread cannot open a Hebrew path on Windows
+        return cv2.imdecode(data, cv2.IMREAD_COLOR) if len(data) else None
+    except (OSError, cv2.error):
+        return None
+
+
 def _catmull_rom(ctrl: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """Dense points of the closed Catmull-Rom curve through ctrl, and the index of
     each control point in that dense list."""
@@ -169,9 +178,8 @@ class Track:
             track = dataclasses.replace(track, surface=d.get("surface", "tiles"), **drawn)
         track.center_line = bool(d.get("center_line", True))
         track.start_cm = float(d.get("start_cm", 0.0))
-        file = Path(path).with_name(d["picture"]) if "picture" in d else None
-        if file is not None and file.is_file():
-            track.picture = cv2.imdecode(np.fromfile(str(file), np.uint8), cv2.IMREAD_COLOR)
+        if "picture" in d:
+            track.picture = picture_in(Path(path).with_name(d["picture"]))
         return track
 
     def scaled(self, k: float) -> "Track":

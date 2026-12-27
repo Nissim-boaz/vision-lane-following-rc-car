@@ -30,14 +30,17 @@ every time.
 5. **The floor** (`floor_picture`). The straightened picture, in even light and in the colors that the real car's camera sees, is what the simulated camera
    films. The road's lines are drawn over once more, at least 0.45 cm wide.
 
-The last point came from the first races. In four photos of the real boards the lines came out 0.32 to 0.50 cm wide and pale, because a phone blurs
+Corners can be dragged anywhere and a picture can show anything. What cannot be read becomes a message on the screen, and the corners stay there to
+be put right.
+
+The last of the five steps came from the first races. In four photos of the real boards the lines came out 0.32 to 0.50 cm wide and pale, because a phone blurs
 a thin line. On that floor the driver saw no road in 60 to 68 % of the frames.
 
 ## Files
 
 A track from a photo is saved like any other, `tracks/<name>.json`, with the lines as they were found. `picture` in it names the
 straightened picture beside it, `tracks/<name>.png`. If that is missing the track is drawn as before, and the card says so. The name must be a plain
-file name, so that a track file from someone else cannot lead to other places on the disk.
+file name, so that a track file from someone else cannot lead to other places on the disk. With a track its own picture is deleted, and no other one.
 
 ## How exact it is
 

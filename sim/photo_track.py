@@ -28,7 +28,7 @@ import cv2
 import numpy as np
 
 from sim import draw
-from sim.track import Track
+from sim.track import Track, picture_in
 
 MAX_PX = 1600               # a picture is read at most this long: the thinnest line is still 2 px wide
 
@@ -41,11 +41,7 @@ class PhotoError(ValueError):
 
 def read_picture(path: Union[str, Path]) -> np.ndarray:
     """The picture (BGR) as the phone held it, at most MAX_PX on its long side."""
-    try:
-        data = np.fromfile(str(path), np.uint8)             # cv2.imread cannot open a Hebrew path on Windows
-        picture = cv2.imdecode(data, cv2.IMREAD_COLOR) if len(data) else None      # turned by its EXIF
-    except (OSError, cv2.error):
-        picture = None
+    picture = picture_in(path)
     if picture is None:
         raise PhotoError("This file cannot be read as a picture. Use a JPG or PNG; a HEIC picture (iPhone) must be "
                          "saved as JPG first.")

@@ -18,7 +18,7 @@ python -m pytest                    # everything, about 5-10 minutes
 python -m pytest -m "not slow"      # without the full races
 ```
 
-- 103 files, about 1400 test functions, 2078 tests with their parameters. None fails.
+- 103 files, about 1400 test functions, 2105 tests with their parameters. None fails.
 - Tests draw their own roads, so they need no video files, and the expected answer is known exactly: the lane center, the angle
   of a corner, the distance to a line.
 - A test is written before its fix, and must fail without it. For a fault from a real drive the test rebuilds that moment.

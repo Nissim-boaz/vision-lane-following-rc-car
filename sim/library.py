@@ -207,12 +207,13 @@ def import_file(path: PathLike, folder: PathLike = TRACKS_HOME) -> Tuple[Path, L
 
 
 def delete(path: PathLike) -> None:
-    """Remove a saved track, and its picture if its file names one."""
+    """Remove a saved track, and its own picture (save gives it the track's file name): a file that was copied by hand
+    may name the picture of another track."""
     path = Path(path)
     try:
         picture = json.loads(path.read_text(encoding="utf-8")).get("picture")
     except (OSError, ValueError, AttributeError):
         picture = None
-    if _beside(picture):
+    if picture == path.with_suffix(".png").name:
         path.with_name(picture).unlink(missing_ok=True)
     path.unlink(missing_ok=True)

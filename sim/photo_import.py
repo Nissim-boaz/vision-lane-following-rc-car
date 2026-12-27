@@ -11,9 +11,11 @@ what is held here, so all of it is tested without a window.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Callable, Iterator, List, Optional, Tuple, Union
 
+import cv2
 import numpy as np
 
 from sim import library
@@ -23,8 +25,10 @@ from sim.track import Track
 
 LONG_CM = (40, 400)         # a board's long side can be set from here to here
 SAME_SHAPE = 1.15           # the project's own boards are offered when their sides' ratio is this near the photo's
-LEAST_AREA = 0.02           # corners that go around less of the picture than this were dropped on each other
+LEAST_AREA = 0.02           # corners that go around less of the picture than this were dropped on each other...
+MOST_LONG = 10              # ...and so were two of them when the board seems this many times as long as wide
 NOT_AROUND = "The four corners must go around the board, each on its own corner."
+UNREADABLE = "No road can be read like this. Drag the corners onto the board's corners, or take the picture again."
 NO_NAME = "Type a name for the track first."
 
 
@@ -44,7 +48,8 @@ class PhotoImport:
         self.message: Optional[str] = None
         self.looking = True                             # the road is still to be looked for
         self._told = False
-        self._size_chosen = self._other_way = False     # what the user set stays when a corner moves
+        self._chosen: Optional[Callable[[Road], Tuple[int, int]]] = None    # what the user set stays when a corner
+        self._other_way = False                                             # moves: the size for a road, the way
 
     # --- finding the road --------------------------------------------------------------
 
@@ -60,22 +65,32 @@ class PhotoImport:
     def _look(self) -> None:
         """The road on the board between the corners, and its track."""
         self.flat = self.road = self.track = self.message = None
-        if self.corners is None:
-            found = find_board(self.photo)
-            self.corners = np.array(whole_picture(self.photo) if found is None else found, float)
-        if not self._around():
-            self.message = NOT_AROUND
-            return
-        self.flat = straighten(self.photo, self.corners)
+        with self._failures_told():
+            if self.corners is None:
+                self.corners = np.array(whole_picture(self.photo), float)
+                found = find_board(self.photo)
+                if found is not None:
+                    self.corners = np.array(found, float)
+            flat = straighten(self.photo, self.corners) if self._around() else None
+            if flat is None or max(flat.shape[:2]) > MOST_LONG * min(flat.shape[:2]):
+                raise PhotoError(NOT_AROUND)
+            self.flat = flat
+            road = find_road(flat)
+            road = turned_around(road) if self._other_way else road
+            self.sheet_cm = self._chosen(road) if self._chosen else guess_size(road)
+            self.road = road
+            self._make()
+
+    @contextmanager
+    def _failures_told(self) -> Iterator[None]:
+        """What goes wrong in here becomes a message. A picture can show anything, and its corners can be dragged
+        anywhere: the window stays open, and the corners can be put right."""
         try:
-            road = find_road(self.flat)
-        except PhotoError as exc:
+            yield
+        except (PhotoError, library.TrackFileError) as exc:             # written for the user
             self.message = str(exc)
-            return
-        self.road = turned_around(road) if self._other_way else road
-        if not self._size_chosen:
-            self.sheet_cm = guess_size(self.road)
-        self._make()
+        except (cv2.error, ValueError, ArithmeticError, LookupError):   # OpenCV and numpy, on a shape no board has
+            self.message = UNREADABLE
 
     def _around(self) -> bool:
         """Whether the corners go clockwise around an area, without crossing."""
@@ -89,14 +104,11 @@ class PhotoImport:
     def _make(self) -> None:
         """The track of the road that was found, on a board of the chosen size."""
         self.track = self.message = None
-        try:
+        with self._failures_told():
             track = to_track(self.road, self.sheet_cm, self.name)
-            self.warnings = library.check(track, "At this size")
-        except ValueError as exc:                       # the road does not fit on such a board
-            self.message = str(exc)
-            return
-        track.picture = floor_picture(self.flat, self.road, self.sheet_cm)
-        self.track = track
+            self.warnings = library.check(track, "At this size")        # does the road fit on such a board?
+            track.picture = floor_picture(self.flat, self.road, self.sheet_cm)
+            self.track = track
 
     # --- what the user changes ----------------------------------------------------------
 
@@ -124,14 +136,19 @@ class PhotoImport:
 
     def set_size(self, width: int, height: int) -> None:
         """Give the board its true size in cm."""
-        self.sheet_cm, self._size_chosen = (width, height), True
-        self._make()
+        self._choose(lambda road: (width, height))
 
     def lengthen(self, step_cm: int) -> None:
-        """Make the board's long side this much longer (or shorter); the short side follows from the photo."""
+        """Make the board's long side this much longer (or shorter). The short side follows from the photo, and does so
+        again when a corner moves."""
         least, most = LONG_CM
-        long, aspect = min(max(max(self.sheet_cm) + step_cm, least), most), self.road.aspect
-        self.set_size(*((long, round(long / aspect)) if aspect >= 1 else (round(long * aspect), long)))
+        long = min(max(max(self.sheet_cm) + step_cm, least), most)
+        self._choose(lambda road: (long, round(long / road.aspect)) if road.aspect >= 1 else (round(long * road.aspect), long))
+
+    def _choose(self, size: Callable[[Road], Tuple[int, int]]) -> None:
+        """The user set the board's size: size(road) says it for the road in the photo."""
+        self._chosen, self.sheet_cm = size, size(self.road)
+        self._make()
 
     def turn_around(self) -> None:
         """Drive the road the other way."""
@@ -149,10 +166,14 @@ class PhotoImport:
         self.name = self.name[:-1]
 
     def save(self, folder: Optional[library.PathLike] = None) -> Optional[Path]:
-        """Put the track among the saved ones under its name; its file, or None (message says what is missing)."""
+        """Put the track among the saved ones under its name; its file, or None (message says why)."""
         title = self.name.strip()
         if self.track is not None and not title:
             self.message = NO_NAME
         if self.track is None or not title:
             return None
-        return library.save(self.track, title, library.TRACKS_HOME if folder is None else folder)
+        try:
+            return library.save(self.track, title, library.TRACKS_HOME if folder is None else folder)
+        except OSError as exc:                          # a full disk, or a folder that must not be written to
+            self.message = f"The track cannot be saved: {exc.strerror or exc}"
+            return None
