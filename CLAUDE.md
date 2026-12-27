@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An autonomous driver for a small FPV RC car: each camera frame goes in, and a steering and speed
 command comes out. The same driver code runs in a simulator, on recorded videos, and on the real
-car over its WiFi. README.md is the user-facing manual: keys, tracks, the car's measurements and the
-benchmark tables.
+car over its WiFi. README.md presents the project; docs/user-guide.md is the manual (keys, tracks, the real car), and
+`core/car_specs.py` holds the car's measurements.
 
 ## Commands
 
@@ -37,7 +37,7 @@ Scripts run from outside the repo (e.g. a scratch folder) need `PYTHONPATH=.` fr
 data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
 `set_calibration(cal)`. It knows nothing about files, streams, the simulator or the car.
 
-- The lane finder is `driver/lane.py` and the controller `driver/controller.py`. Their ~150
+- The lane finder is `driver/lane.py` and the controller `driver/controller.py`. Their ~190
   parameters are in `driver/params.py` (`Params`). The defaults are the driver before the real car
   was measured, and most tests build on them; many features are off there and turned on by the real
   car's files in `params/` (`classic_out30.json`: three clean laps on 2026-12-23;
@@ -60,11 +60,11 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   camera's yaw at full lock and else by the floor (`driver/floor_speed.py`: the way between two frames, from the
   bird's-eye view); `SpeedHold` learns what the battery gives and moves the throttle so that the car drives at the
   speed asked for. Where the ground takes much throttle at once (a bulge in the mat), it adds it for that place only, and the battery
-  is not blamed (`speed_hold_climb`, steps 12 to 15).
-- `params/classic_circle_step1.json` to `_step15.json` raise the speed step by step
+  is not blamed (`speed_hold_climb`, steps 12 to 14).
+- `params/classic_circle_step1.json` to `_step14.json` raise the speed step by step
   (`docs/superpowers/specs/2026-12-25-speed-steps-design.md`). Steps 1-10 were driven on the real car as they are, and
-  must keep giving the same commands; steps 12 to 15 were driven too, 12 corrected after each drive (13 to 15 have the same
-  corrections) and 15 after its one drive; 11 was only simulated. Step 5 left the road. `corner_other_way_deg` (S-bends, 13 to 15)
+  must keep giving the same commands; steps 12 to 14 were driven too, 12 corrected after each drive (13 and 14 have the same
+  corrections); 11 was only simulated. Step 5 left the road. `corner_other_way_deg` (S-bends, 13 and 14)
   did not act in the drives so far.
 - `driver/simple/` finds the path along the road (`along_path`), which the driver steers by in turns
   and for the far point. `points.py` finds typed line points
@@ -138,6 +138,6 @@ git-ignored, so tests must not depend on it.
 - Work happens on issue branches with PRs into `bnaya` (not `main`). Commit messages read
   `fix: ... (#<issue>)` / `feat: ...` / `data: ...`.
 - Design docs and plans live in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
-- Keep repo docs professional, with few references to the course.
+- Keep repo docs professional.
 - Comments and docstrings explain *why* and give the measurement behind a constant (date,
   method). Keep that style when changing tuned values.

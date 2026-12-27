@@ -5,8 +5,8 @@ Every part of the project (simulation, controller, video overlay, CSV log and
 the real car) talks about driving in the same two numbers:
 
     wheel   0 .. 100    50 = straight, above 50 = right, below 50 = left
-                        (0 = full left, 100 = full right), as in the
-                        assignment's example "Wheel: 55%" = a bit right.
+                        (0 = full left, 100 = full right), so
+                        "Wheel: 55%" = a bit right.
 
     speed   0 .. 100    percent of the calibrated max speed, 0 = stopped.
                         Down to -30 only when the driver backs up to find the
@@ -38,9 +38,9 @@ REVERSE_MAX_PCT = 30     # the most the driver backs up at (% of max speed)
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
 
-# One CSV row per video frame. The first four columns are the ones the
-# assignment requires, in its order. center_offset is where the lane center
-# was seen: -1 = left edge of the image, 0 = middle, +1 = right edge.
+# One CSV row per video frame: its time, its number and the command given for
+# it. center_offset is where the lane center was seen: -1 = left edge of the
+# image, 0 = middle, +1 = right edge.
 # Empty when no lane was detected in that frame.
 CSV_COLUMNS = ("time", "frame", "wheel", "speed", "center_offset")
 

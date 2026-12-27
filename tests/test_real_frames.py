@@ -1,4 +1,4 @@
-"""Regression tests on two real frames from the course videos (640x360 JPGs)."""
+"""Regression tests on two real frames of FPV videos (640x360 JPGs)."""
 
 import pathlib
 import cv2

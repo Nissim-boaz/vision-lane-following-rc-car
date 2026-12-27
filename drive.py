@@ -2,7 +2,7 @@
 Run the driver on a video and save what it decided.
 
     python drive.py --video path/to/video.mp4
-    python drive.py --video output/car_X_original.mp4 --params params/classic_out30.json --commands output/car_X.csv
+    python drive.py --video output/car_X_original.mp4 --params params/classic_circle_step14.json --commands output/car_X.csv
 
 Writes, into output/:
     <name>_overlay.mp4   the video with the lane center in yellow and Wheel / Speed

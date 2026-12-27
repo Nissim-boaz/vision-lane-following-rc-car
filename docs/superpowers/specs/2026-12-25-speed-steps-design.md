@@ -1,10 +1,9 @@
 # Raising the speed step by step
 
-Issue #55 (faster laps). Status, 2026-12-27: all steps but 11 were driven on the real car. Steps 12 to 15 drive the pink mats
-in 13.2-17.2 s a lap, where three laps with `classic_circle.json` took 85, 92 and 98 s on 2026-12-24. Step 11
-was only simulated. The settings are in `params/classic_circle_step1.json` to `_step15.json`; `CAR_PARAMS` names `_step14.json`,
-the fastest one that touched no line: 16.0 s a lap instead of 16.4 with step 13 on the same mat. Step 15 took 13.9 s. It was
-corrected after that drive and not driven again.
+Issue #55 (faster laps). Status, 2026-12-27: all steps but 11 were driven on the real car. Steps 12 to 14 drive the pink mats
+in 13.7-17.2 s a lap, where three laps with `classic_circle.json` took 85, 92 and 98 s on 2026-12-24. Step 11
+was only simulated. The settings are in `params/classic_circle_step1.json` to `_step14.json`; `CAR_PARAMS` names `_step14.json`:
+four laps of the pink mat in a row in 63.8 s, and no line crossed.
 
 This continues [turning by the car's own circle](2026-12-24-lock-by-the-cars-circle-design.md), which explains the locks,
 the U-turns and the island's tip.
@@ -143,7 +142,7 @@ asks for 0.8 to 1.7 % more throttle on average.
 In the simulator (below) step 14 is 0.6 to 1.2 s a lap faster than step 13. It crosses the line of the first pink mat more often,
 by 0.7 cm at most. A gain of 0.15 saved only 0.1 s a lap more.
 
-### A bulge in the mat (`speed_hold_climb`, steps 12 to 15)
+### A bulge in the mat (`speed_hold_climb`, steps 12 to 14)
 
 On 2026-12-26 (`20261226_205202`, step 13) the pink mat had a bulge in its second U-turn, about 1 cm high: the camera's view
 tilts by 5 degrees there. In each of the four laps the car crept over it at 3 to 5 cm/s, for 2 to 3.5 s, where 14 cm/s were asked
@@ -164,79 +163,11 @@ Worked out for six recorded drives of steps 10 to 13, the rule acts in the four 
 passes between the pink mat's two left corners (0 to 6 cm/s), and three times elsewhere, for 0.1 to 0.5 s on slow places of the
 road. In the simulator with such a bulge the first pass through that U-turn takes 3.7 to 4.3 s instead of 5.2 to 6.1. On the
 straights the throttle is then 0 to 1.2 % above the one asked for, instead of 1.4 to 1.9. Without a bulge every simulated race of
-steps 13 to 15 is the same with the rule and without it.
+steps 13 and 14 is the same with the rule and without it.
 
 One hour later the real car drove over the same bulge with the rule (`20261226_215040`, step 14). It was below half of its speed for
 0.8 to 1.0 s a lap there instead of 1.9 to 3.5, and the full lock of that U-turn took 3.0 to 3.5 s instead of 3.9 to 5.3. What
 `SpeedHold` knew of the battery stayed the same over the bulge.
-
-### Step 15: fast out of the turns
-
-With step 14 the simulated car comes out of its right corners at 16 cm/s and out of its U-turns at 13, onto a road that it
-drives at 23 to 30. The motor hears a new throttle after 0.24 s and then follows slowly. So step 15 gives it the road's
-throttle before the turn is over, and half a second after a lock the car is 2 cm/s faster. On the straights it gets 14.12 %
-instead of 12.6 (by the dashes alone still 12.6). All else is as in step 14.
-
-| Parameter | Value | What it does |
-|---|---|---|
-| `turn_leave_speed` | 14.12 % | the throttle in the last part of a full lock, instead of `turn_fast_speed` (11.3 %) |
-| `turn_leave_deg` | 45 degrees | the last part of a corner begins here |
-| `uturn_leave_deg` | 105 degrees | the last part of a U-turn begins here |
-
-A faster car turns on a wider circle to the right (11.3 cm at 3-9 cm/s, 12.6 at 15-17). That is why a whole lock at 12.1 % was
-rejected (step 13, above). In the last part of a turn it costs little, because the car already points along the new road: over the last
-30 degrees, 1 cm more of radius moves it 0.13 cm to the side.
-
-Played through the recordings of the seven drives of steps 10 to 13, step 15 takes the same 159 turns as step 14; three of them
-begin one frame earlier or later. Then both were raced on the first pink mat with the second simulated car (see Results), whose
-circle grows with the speed: 62 s from standing, with a full and with a tired battery. The other rows make one thing worse at a
-time. Laps are the way driven, divided by the length of the lap.
-
-| `real_mat` | Step 14 | Step 15 |
-|---|---|---|
-| as it is | 15.3 s, over the line 13 times in 48 laps, 1.2 cm at most | 14.5 s, 11 in 51, 1.5 cm |
-| up to 17 % more speed at full lock above 11.8 % of throttle, where it was never measured | 15.3 s, 5 in 24, 1.2 cm | 14.3 s, 10 in 26, 1.1 cm |
-| a car that nearly stands with the wheels partly to the left, as on the films | 15.4 s, 9 in 24, 0.8 cm | 14.5 s, 6 in 25, 0.8 cm |
-| the camera's angle 2 degrees off, one way | 15.4 s, 14 in 24, 1.8 cm | 14.4 s, 8 in 26, 1.1 cm |
-| ... the other way | 15.4 s, 9 in 24, 0.8 cm | 14.7 s, 11 in 25, 1.4 cm |
-| a video that stops 12 times a minute | 15.6 s, 8 in 23, 2.9 cm | 14.9 s, 12 in 25, 3.1 cm |
-| every U-turn taken for a plain corner (one of the 61 recorded ones was), so fast from 45 degrees on | 15.2 s, 8 in 24, 1.4 cm | 14.4 s, 16 in 26, 1.5 cm |
-
-Step 15 is 0.7 to 1 s a lap faster in every row. Without the last row each step was over the line 58 times, step 14 in 167 laps
-and step 15 in 179: they touch the line about equally often. On `real_mat2` and `real_board` it takes 10.9 and 14.1 s a lap. In 199
-laps there, as it is and with the faster lock, the camera's angle off and the video gaps, a wheel was over the line 8 times, all on
-`real_mat2`, by 0.8 cm at most.
-
-More speed did not help on `real_mat`: with 15 % on the straights and in the last part of a turn a lap took 14.7 s, and the car came
-up to 2.6 cm over the line; with 16 % in the last part of a turn only, 14.5 s and 1.6 cm. On `real_board` they saved 0.4 and 0.6 s.
-
-### The drive of step 15, and its two corrections
-
-On 2026-12-27 (`20261227_001657`) step 15 took 13.2, 13.3, 14.2, 14.6 and 14.3 s on the first pink mat and never left the road. In the lap
-of 13.2 s a wheel was 1.6 cm over the line between the two left corners and 1.8 cm over the outer line after the second U-turn. In the
-others it touched a line at most. Both had a cause that is not the speed itself:
-
-- **The first U-turn ended 0.12 s too late**, 17 degrees past the road instead of 3 to 11 before it. When only one edge of the road is in view, a
-  U-turn ends on it from 150 degrees on. That limit is from cars that turned at 25-45 degrees a second, where 5 to 15 were still to come after the
-  decision. This one turned at 130, where it is 40. With `uturn_done_one_edge_then_deg` (180) such a turn may also end once the
-  car *will have turned* that far when its wheels answer.
-- **The second left lock began 0.17 and 0.10 s late** in two of the six laps. The driver follows from frame to frame where such a lock would end, and
-  begins it when enough frames agree. It moved that place by the car's way alone. But for 0.2 s after the first lock the car still turns, 3 degrees a
-  frame, and each takes the place 0.8 cm back. So the frames seemed to disagree and were begun anew. With `path_again_by_yaw` the place moves with the
-  camera's yaw too: over 146 frames of seven drives it is then 0.0 cm a frame off on average instead of 0.5.
-
-Of 69 locks in ten recordings the first rule changes one other, by 40 ms. Raced again with the second simulated car:
-
-| | Step 15 as driven | With both rules |
-|---|---|---|
-| `real_mat`, 54 laps | 14.6 s, over the line 6 times, 1.4 cm at most | 14.6 s, 9 times, 0.8 cm |
-| ... a fifth of the pictures missing, 36 laps | over the line 6 times | 7 times |
-| ... a mat with slopes, 24 laps | over the line 22 times, 2.8 cm at most | 21 times, 3.7 cm (one race) |
-| `real_mat2`, 24 laps | | 11.3 s, never over the line |
-| `real_board`, 18 laps | | 14.3 s, never over the line |
-
-Where the car comes out of the second U-turn it now varies less (0.43 cm instead of 0.52). One thing got worse: in the first lap of
-`20261225_134705`, where the car only crept between the two left corners (9 cm/s), the second lock begins 0.5 s later again than with step 14.
 
 ### After the last drives
 
@@ -249,7 +180,7 @@ the simulator, and were in the files of both drives of 2026-12-26:
   three of them for a misread first frame.
 - A turn whose end waited for the island (`uturn_wait_deg`) goes straight on when the road is lost, not on with the lock.
 - A line across the road farther than 25 cm no longer keeps a right lock from ending on one edge (`corner_done_clear_cm`, steps 11
-  to 15). In the simulator, with the camera turned by 1.2° and more from where the driver took it to look, the car saw one edge
+  to 14). In the simulator, with the camera turned by 1.2° and more from where the driver took it to look, the car saw one edge
   and the next bend's line 30-38 cm ahead. Its lock went on to 150 degrees, off the first white board.
 
 They change little: played through the driver, the recording of `20261225_132601` gives the same commands as before, in
@@ -266,7 +197,7 @@ On `board:1`, `3` and `5` a left bend of 50 to 70 degrees goes straight into a r
 of the road was in view. It may end a lock only after 60 degrees, and only if it lies nearly straight ahead; by then it lay 30 to
 50 degrees to the other side. So the lock went on to its cap of 150 degrees, off the road.
 
-With `corner_other_way_deg` (25 degrees, steps 13 to 15) a lock that has turned 40 degrees also ends when three frames in a row show
+With `corner_other_way_deg` (25 degrees, steps 13 and 14) a lock that has turned 40 degrees also ends when three frames in a row show
 the road going at least 25 degrees to the other side, with the steering point at least 2 cm there. The rule is off in a U-turn, before
 a U-turn whose place is known, and while a line across the road goes on to the lock's own side.
 
@@ -275,8 +206,6 @@ a U-turn whose place is known, and while a line across the road goes on to the l
 | step 9 | 75 times | 150 |
 | step 13 without the rule | 88 | 188 |
 | step 13 | 65 | 199 |
-| step 15 without the rule | 84 | 199 |
-| step 15 | 79 | 204 |
 
 On 29 of the 48 boards step 13 drives exactly as before. On 13 the rule first acted with the car still on the road: the road did go the
 other way there each time, and in the next 3 seconds the car left it less far than without the rule, or not at all. Of the 65 times
@@ -365,14 +294,18 @@ On the real car, pink mat:
 | 12 | 14.9, 14.3 s | with `path_lock_again`, `uturn_margin_cm` and `uturn_tip_seen_cm`: two clean laps, then off the road before the second U-turn |
 | 13 | 16.1, 16.6, 16.4 s | with `path_open_cm`, on another pink mat of the same kind that the driver had never seen: no line crossed on the film. In the first lap, before the film began, 5 cm over the outer line after the second U-turn: the path along the road was out of sight for 0.4 s, and the second left lock began 4 cm late |
 | 13 | 17.2, 16.7, 15.4 s | 2026-12-26, over a bulge in the second U-turn (above): up to 0.8 cm over the line where the bulge begins, no line crossed elsewhere. `speed_hold_climb` came after this drive |
-| 14 | 15.6, 16.2, 16.2 s | 2026-12-26, over the same bulge, which costs about 1 s a lap: four laps, no line touched on the film. The least room was 0.1 cm, between the two left corners |
-| 15 | 13.2, 13.3, 14.2, 14.6, 14.3 s | 2026-12-27, before its two corrections (above): in the first of these laps up to 1.8 cm over the line, in the others a touch at most. The film ends in the third lap; the last two are judged by the car's own place on the board (about 1 cm exact) |
+| 14 | 15.8, 15.6, 16.2, 16.2 s | 2026-12-26, over the same bulge, which costs about 1 s a lap: four laps from a standing start, no line crossed on the film. The least room was 0.1 cm, between the two left corners |
+| 14 | 16.0, 15.1, 14.9, 15.0 s | 2026-12-27, the same mat glued flat to the floor: up to 3 cm over the outer line at the second U-turn, by the car's own camera |
+| 14 | 14.8-15.7 s, five laps | 2026-12-27, another mat of the same shape: never lost |
+| 14 | 10.8-12.0 s, seven laps | 2026-12-27, the easier pink mat, without U-turns (`real_mat2`): never off the road |
+| 14 | 17.7, 15.9, 16.3, 17.3, 18.4 s | 2026-12-27, the first mat, with a weak battery: 1.1 to 2.5 cm over the outer line in four of the five laps, on the film |
 
 Step 9 on the first white board: 19.8, 18.9, 18.7 and 18.5 s, no line crossed. Step 12: 14.6, 15.2, 16.7 and 17.9 s, no line
 crossed, then off the road at a right corner (above). Step 13: 17.5, 16.6, 17.6, 16.0 and 16.8 s, no line crossed. The two
 drives of step 9 are `20261225_013334` and `20261225_013529`, the one of step 10 `20261225_120503`, those of step 12
 `20261225_121916`, `20261225_123822`, `20261225_132323` and, on the white board, `20261225_130138`, and those of step 13
-`20261225_134705`, `20261226_205202` and, on the white board, `20261225_132601`. The drive of step 14 is `20261226_215040`, the one of step 15 `20261227_001657`.
+`20261225_134705`, `20261226_205202` and, on the white board, `20261225_132601`. The drives of step 14 are
+`20261226_215040`, `20261227_123336`, `20261227_123156`, `20261227_151257` and `20261227_190239`.
 
 In the simulator, best lap and how often a wheel was over the line (three races of 60 s on each board, 9 to 16 laps):
 
@@ -382,7 +315,6 @@ In the simulator, best lap and how often a wheel was over the line (three races 
 | 12 | 16.7 s, 2 times, 0.6 cm | 13.5 s, never | 16.4 s, never |
 | 13 | 16.6 s, once, 0.1 cm | 13.2 s, never | 16.0 s, never |
 | 14 | 15.5 s, 4 times, 0.7 cm | 12.0 s, never | 15.2 s, never |
-| 15 | 14.2 s, 6 times, 0.9 cm | 10.8 s, never | 14.1 s, never |
 
 These are predictions, not results of the real car. The simulated car was changed for them (`real_car_params` in
 `sim/params.py`). It had the 15 pictures a second of the drives of 2026-12-22/23 and a slower motor, and with those step 13
@@ -395,16 +327,15 @@ mat. With it, 48 whole laps of each step on two pink mats took 15.6 s (step 13) 
 the line in 7 and in 8 of them, by 0.8 and 1.4 cm at most.
 
 The car's video stops for a moment now and then: in 38 recordings of 2026-12-24/25 the next picture came after more than 0.1 s,
-up to 24 times a minute, and after 0.24 s at most. With 12 such gaps a minute, of 0.12 to 0.24 s, a lap of steps 13 to 15 took at
+up to 24 times a minute, and after 0.24 s at most. With 12 such gaps a minute, of 0.12 to 0.24 s, a lap of steps 13 and 14 took at
 most 0.4 s longer than without them. On `real_mat` a wheel was then over the line 10 times in 23 laps with step 13 (7 times without
-gaps), 8 in 23 with step 14 and 12 in 25 with step 15, by 1.4, 2.9 and 3.1 cm at most. Most of these places are at the second
+gaps) and 8 in 23 with step 14, by 1.4 and 2.9 cm at most. Most of these places are at the second
 U-turn and just before it. The car always came back to the road by itself.
 
 ## What is open
 
 - **The second left lock is late when the path goes out of sight just before it** (first lap of `20261225_134705`). Step 14 begins
-  that lock in time, with 0.3 cm to spare. Had the path gone a frame sooner, it would be as late as with step 13, and with step 15 it
-  is (`path_again_by_yaw`). Going on from
+  that lock in time, with 0.3 cm to spare. Had the path gone a frame sooner, it would be as late as with step 13. Going on from
   memory for 3 to 11 frames would have changed none of the 23 recorded corners, so the rule is no wider.
 - **The second U-turn of the pink mat** leaves 0.9 cm of room at best, so a touch of the line by a few millimeters there is
   chance. Slowing down only there cost 2-5 s a lap and gained nothing.
@@ -417,13 +348,13 @@ U-turn and just before it. The car always came back to the road by itself.
   its throttle explains is taken to last. On 2026-12-26 a slope made it fast at the end of the first U-turn, and the first left
   lock began up to 2.4 cm too early. On the films of seven drives (139 locks) this way was foreseen with an error of 1.1 cm (rms),
   and with 0.7 cm when only half of that difference counts. It is not used: in the simulator the second U-turn was then
-  over the line in 24 of 72 passes (steps 14 and 15) instead of 11.
+  over the line in 24 of 72 passes instead of 11 (step 14 and a faster one).
 - **The full-lock circle grows with speed**, and the driver uses one circle for all speeds.
 - **The simulated car** still turns on the same right circle at every speed, and its mat has no slopes and no slow places. The
   real car nearly stops between the two left corners (3 to 9 cm/s), the simulated one slows down to 8 to 17.
 - **U-turns to the left.** The car's full-lock circle is wider to the left (15.5 cm) than to the right (11). In the recordings of
   2026-12-24/25 101 of 103 U-turns went to the right. Driven the other way round, the first pink mat has them to the left: in the
-  simulator all 32 ended 3 cm or more over the line, with steps 9, 13, 15 and with the slow `classic_circle.json`. On the made-up
+  simulator all 32 ended 3 cm or more over the line, with steps 9 and 13 and with the slow `classic_circle.json`. On the made-up
   boards 26 of 116 left U-turns did (step 13, without `random:3`), and 2 of 66 right ones. `real_mat2` and `real_board` have no left
   U-turn the other way round, and no file left the road there by 3 cm, in 52 laps.
 - **The second white board** (`real_board2`) was not part of the speed work. In the simulator the fast files leave the road there.

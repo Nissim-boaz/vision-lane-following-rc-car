@@ -84,7 +84,7 @@ def test_wheel_to_percent():
     assert wheel_to_percent(180) == 100
     assert wheel_to_percent(99) == pytest.approx(55)
 
-def test_overlay_text_matches_assignment_format():
+def test_overlay_text_says_wheel_and_speed_as_percents():
     assert overlay_text(Command(wheel=99, speed=60)) == ("Wheel: 99° (55%)", "Speed: 60%")
 
 def test_csv_row_has_exact_columns():
@@ -105,7 +105,7 @@ def test_csv_row_rejects_non_finite_center():
 Run: `python -m pytest tests/test_controls.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'core'`
 
-- [ ] **Step 3: Implement** the Task 1 interfaces in `core/controls.py`, with a short module docstring explaining the units (the README audience is non-CS students). Add `pytest` to `requirements.txt`.
+- [ ] **Step 3: Implement** the Task 1 interfaces in `core/controls.py`, with a short module docstring explaining the units (not every reader is a programmer). Add `pytest` to `requirements.txt`.
 
 - [ ] **Step 4: Run to verify they pass**
 

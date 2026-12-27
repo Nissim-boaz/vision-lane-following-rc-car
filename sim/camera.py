@@ -8,7 +8,7 @@ and column u sees the floor point
     forward Z = f * h / (v - horizon),   lateral X = (u - 320) * Z / f
 
 from the camera's ground point. Above the horizon is a drawn stadium scene
-(sim/backdrop.py), or with backdrop="hall" a photo of the lecture hall
+(sim/backdrop.py), or with backdrop="hall" a photo of a hall
 (sim/assets/backdrop.jpg, cut from a real FPV frame), turning with the car.
 
 With SimParams.lens the picture is the real car's: every pixel is first undistorted through the

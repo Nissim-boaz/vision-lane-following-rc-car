@@ -17,7 +17,7 @@
 - Never send commands to the real car.
 - Write only inside the repo and the scratchpad.
 - New parameters live in `driver/params.py`, each with JSON validation (`_POSITIVE` / `_NON_NEGATIVE` / type check by default value).
-- Repo text is in English, with minimal mention of the course.
+- Repo text is in English.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Branch: `40-real-mat-corner-seam`. Do not push while PR #43 is open: stage 2 commits stay local until the user merges it and approves a push.
 

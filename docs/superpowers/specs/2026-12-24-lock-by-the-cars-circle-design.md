@@ -340,7 +340,7 @@ pointed 25 degrees to the left of it and was steering back, when it locked left.
 in front of the car, 10 x 12.5 cm. The car looked over the board's edge there, more than half of the patch was floor,
 and its median went from the board's brightness, 489 (B + G + R), to the floor's, 324. The board itself was then "not
 road": one line across, 7.7 cm ahead. The strip right before the wheels, 2.5 cm deep, was still the board, as in all such stretches of
-the five drives on white boards and of the course's video of one: 470-590 against 230-340 in the patch, for up to
+the five drives on white boards and of another car's video of one: 470-590 against 230-340 in the patch, for up to
 5.5 s deep in the turns. So the brightness of a road without a color is kept too, from 30 frames in a row with both
 edges in view, and it follows the light on that strip. While the patch is not as bright as that and the strip is, the
 lines are looked for against the strip. In all other frames nothing changes. When neither is, for ten frames, it is

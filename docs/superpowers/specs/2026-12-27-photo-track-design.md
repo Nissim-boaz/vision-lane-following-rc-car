@@ -1,7 +1,7 @@
 # A track from a photo
 
 A photo of a real board, taken from above, becomes a track of the simulator. Until now the real boards were traced by hand
-(`sim/tracks/real_*.json`). Now it takes a picture and a few clicks on the track screen (README, "A track from a photo").
+(`sim/tracks/real_*.json`). Now it takes a picture and a few clicks on the track screen ([user guide](../../user-guide.md#your-own-track)).
 
 ## Approaches
 

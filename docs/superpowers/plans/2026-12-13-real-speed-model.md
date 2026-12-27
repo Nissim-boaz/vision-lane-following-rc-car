@@ -17,7 +17,7 @@
 - `MAX_SPEED_CM_S = speed_cm_s(100)`.
 - Simulator: `speed_delay_s = 0.5` (speed only, not the steering), `speed_tau_up_s = 0.8`, `speed_tau_down_s = 0.4`; `max_speed_cm_s` stays as the camera-blur scale, default `speed_cm_s(100)`.
 - Tests that assume the old straight line are updated to the new model (longer times, not weaker checks); a test is changed only with a ledgered ruling.
-- Repo text in English, little mention of the course.
+- Repo text in English.
 
 ## Review Focus
 
