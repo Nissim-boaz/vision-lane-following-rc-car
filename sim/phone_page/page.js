@@ -33,11 +33,17 @@ function make(tag, {on, ...properties} = {}, ...children) {
   return element;
 }
 
-// rebuild a part of the page only when it has changed, or a finger would lose the button it is on
+// one element for each item, and only those of changed items are built anew: a finger would lose the button it is on, and
+// a picture would blink
 const shown = new Map();
-function fill(id, what, build) {
-  const now = JSON.stringify(what);
-  if (shown.get(id) !== now) { shown.set(id, now); $(id).replaceChildren(...build()); }
+function fill(id, items, build) {
+  const box = $(id), before = shown.get(id) ?? [], now = items.map(item => JSON.stringify(item));
+  while (box.children.length > now.length) box.lastElementChild.remove();
+  now.forEach((text, i) => {
+    if (i >= box.children.length) box.append(build(items[i], i));
+    else if (text !== before[i]) box.children[i].replaceWith(build(items[i], i));
+  });
+  shown.set(id, now);
 }
 const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
@@ -47,11 +53,10 @@ const show = {
   wait() {},
 
   title({choices, selected, waiting, message}) {
-    fill("choices", [choices, selected, waiting], () => choices.map((choice, i) => {
-      const about = choice.key === "live" && waiting ? "Connecting to the car" : choice.about;
-      return make("button", {className: i === selected ? "plate on" : "plate", on: waiting ? "back" : choice.key},
-        make("img", {src: `letters/${choice.key}`, alt: choice.name}), ...(choice.key === "live" ? [make("i")] : []), make("span", {}, about));
-    }));
+    fill("choices", choices.map(choice => ({...choice, waiting})), ({key, name, about}) => make("button",
+      {className: "plate", on: waiting ? "back" : key}, make("img", {src: `letters/${key}`, alt: name}),
+      ...(key === "live" ? [make("i")] : []), make("span", {}, key === "live" && waiting ? "Connecting to the car" : about)));
+    [...$("choices").children].forEach((plate, i) => plate.classList.toggle("on", i === selected));
     put("message", message ?? (waiting ? "Tap to stop waiting" : ""));
   },
 
@@ -60,31 +65,30 @@ const show = {
     $("home").hidden = !home;
     $("to_race").hidden = !race;
     put("note", busy ? "Finish on the computer what is open there" : message ?? "");
-    fill("cards", [cards, kind], () => cards.map(card => make("div", {className: "card"},
+    fill("cards", cards.map(card => card.random ? {...card, kind} : card), card => make("div", {className: "card"},
       make("button", {on: `card/${card.i}`},
         card.picture ? make("img", {src: `picture/${card.picture}`, alt: ""}) : make("div", {className: "none"}),
         make("b", {}, card.title), make("small", {}, card.facts || "\u00a0")),
       ...(card.random ? [make("div", {}, ...kinds.map((name, k) => make("button", {on: `kind/${k}`, className: k === kind ? "on" : ""}, name)),
-        make("button", {on: "new"}, "New"))] : []))));
+        make("button", {on: "new"}, "New"))] : [])));
   },
 
   drive(s) {
     body.dataset.mode = s.mode;
     for (const [name, on] of Object.entries({recording: s.recording, paused: s.paused, viewing: s.view, simulator: s.simulator,
       menu: s.menu, back: s.speed < 0})) body.classList.toggle(name, Boolean(on));
-    fill("chips", s.chips, () => s.chips.map(text => make("span", {}, text)));
+    fill("chips", s.chips, text => make("span", {}, text));
     $("doing").style.display = s.doing ? "flex" : "none";
     if (s.doing) { $("doing").dataset.color = s.doing.color; $("doing").lastChild.textContent = s.doing.text; }
-    fill("banners", [s.banners, s.over, s.paused], () => [
-      ...s.banners.map(({text, calm}) => make("div", {className: calm ? "calm" : ""}, text)),
-      ...(s.over ? [make("button", {on: "restart"}, "Race again")] : s.paused ? [make("button", {on: "pause"}, "Resume")] : [])]);
-    fill("items", [s.menu, s.menu_at], () => (s.menu ?? []).map((name, i) =>
-      make("button", {on: `item/${i}`, className: i === s.menu_at ? "on" : ""}, name)));
+    const next = s.over ? [{on: "restart", text: "Race again"}] : s.paused ? [{on: "pause", text: "Resume"}] : [];
+    fill("banners", [...s.banners, ...next], ({text, calm, on}) =>
+      on ? make("button", {on}, text) : make("div", {className: calm ? "calm" : ""}, text));
+    fill("items", (s.menu ?? []).map((name, i) => ({name, on: i === s.menu_at})), ({name, on}, i) =>
+      make("button", {on: `item/${i}`, className: on ? "on" : ""}, name));
 
     put("speed", s.speed < 0 ? `R ${-s.speed}%` : `${s.speed}%`);
     put("speed_line", s.speed_line);
-    put("speed_end", `${s.speed_end}`);
-    $("arc").setAttribute("stroke-dasharray", `${270 * Math.min(1, Math.abs(s.speed) / s.speed_end)} 360`);
+    $("arc").setAttribute("stroke-dasharray", `${270 * Math.abs(s.speed) / 100} 360`);
     $("arc").style.visibility = s.speed ? "visible" : "hidden";
     put("wheel_text", `WHEEL ${s.wheel}%`);
     $("wheel").setAttribute("transform", `rotate(${(s.wheel - 50) / 50 * 90} 75 63)`);
@@ -150,17 +154,24 @@ async function followState() {
   }
 }
 
+// A picture is drawn over the one before it. An <img> does not do: on an iPhone it is empty from the moment it gets a new
+// picture until that is decoded, 17 times in 5 seconds in a recording of its screen (2026-12-28).
+function draw(canvas, picture, width = picture.width, height = picture.height) {
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, {width, height});     // this empties it too
+  canvas.getContext("2d").drawImage(picture, 0, 0, width, height);
+  canvas.classList.add("drawn");
+}
+
 // one picture after the other, as fast as the network brings them
-async function followPicture(what, images, wanted) {
+async function followPicture(what, show, wanted) {
   for (;;) {
     try {
       if (document.hidden || !wanted()) { await sleep(150); continue; }
       const answer = await ask(what);
       if (!answer.ok) throw answer.status;
-      const old = images[0].src, now = URL.createObjectURL(await answer.blob());
-      for (const image of images) image.src = now;
-      await images[0].decode().catch(() => {});
-      if (old) URL.revokeObjectURL(old);
+      const picture = await createImageBitmap(await answer.blob());
+      show(picture);
+      picture.close();
     } catch { await sleep(300); }
   }
 }
@@ -227,7 +238,8 @@ async function begin() {
   }
   followState();
   followFingers();
-  followPicture("live", [$("live"), $("around")], () => state.screen === "drive");
-  followPicture("above", [$("above")], () => state.screen === "drive" && state.view);
+  followPicture("live", picture => { draw($("live"), picture); draw($("around"), picture, 64, 36); },       // around: blurred anyway
+    () => state.screen === "drive");
+  followPicture("above", picture => draw($("above"), picture), () => state.screen === "drive" && state.view);
 }
 begin();

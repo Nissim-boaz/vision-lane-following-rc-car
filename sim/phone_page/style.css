@@ -91,7 +91,7 @@ h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
 #drive > * { position: absolute; }
 #live { left: 0; width: 100%; top: calc(var(--over) + 122px); aspect-ratio: 16 / 9; object-fit: cover; }
 #around { inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.45); transform: scale(1.15); }
-#live:not([src]), #around:not([src]) { visibility: hidden; }
+#live:not(.drawn), #around:not(.drawn) { visibility: hidden; }
 
 #top { left: var(--left); top: var(--over); display: flex; gap: 10px; align-items: center; }
 #menu_button { width: 46px; height: 40px; background: var(--panel); }
@@ -130,7 +130,7 @@ h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
 .can_fill #full { display: grid; }
 
 #above { display: none; left: 8px; top: calc(var(--over) + 130px); height: 34vw; border: 2px solid #fff; }
-.viewing #above[src] { display: block; }
+.viewing #above.drawn { display: block; }
 #banners { left: 0; right: 0; top: calc(var(--over) + 122px + 28vw); transform: translateY(-50%); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 #banners > * { padding: 8px 18px; border-radius: 9px; background: var(--curb); font-size: 21px; font-weight: 700; text-align: center; max-width: 88vw; }
 #banners .calm { background: var(--panel); }
@@ -167,14 +167,20 @@ h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
   #tracks header { flex-wrap: wrap; }
   #to_race { order: 1; }                    /* beside Main menu, and the heading under them */
   #tracks header:has(#to_race:not([hidden])) h2 { order: 2; width: 100%; }
+
+  /* the map is no higher than the tools beside it, and the gauges take the room between them and the arrows: what the picture,
+     the edges and the fixed heights (--taken) leave */
+  #drive { --tools: 103px; --taken: 407px; }
+  #map { width: auto; }
+  #map img { width: auto; max-width: 42vw; max-height: calc(var(--tools) - 4px); }
+  .gauge { max-width: clamp(56px, 100svh - 56.25vw - var(--over) - var(--under) - var(--taken), 100px); }
 }
-@media (orientation: portrait) and (max-height: 720px) {     /* a small phone, or the browser's own bars take the room */
-  #map { width: 36vw; }
+@media (orientation: portrait) and (max-height: 750px) {     /* a small phone, or the browser's own bars take the room */
+  #drive { --tools: 87px; --taken: 351px; }
   #tools button { height: 40px; }
-  .gauge { max-width: 62px; }
-  #steer, #throttle { gap: 8px; bottom: calc(var(--under) + 64px); }
-  [data-hold] { height: 58px; }
-  #stop { height: 54px; }
+  #steer, #throttle { gap: 8px; bottom: calc(var(--under) + 60px); }
+  [data-hold] { height: 54px; }
+  #stop { height: 50px; }
 }
 
 /* --- the phone held sideways: the picture fills the screen, and everything lies on it as in the window --------- */

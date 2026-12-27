@@ -34,8 +34,8 @@
 </main>
 
 <main id="drive">
-  <img id="around" alt="">
-  <img id="live" alt="What the car sees">
+  <canvas id="around"></canvas>
+  <canvas id="live" role="img" aria-label="What the car sees"></canvas>
 
   <div id="top">
     <button id="menu_button" data-tap="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
@@ -58,7 +58,7 @@
       <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Full</button>
     </div>
   </div>
-  <img id="above" alt="What the driver sees from above">
+  <canvas id="above" role="img" aria-label="What the driver sees from above"></canvas>
   <div id="banners"></div>
 
   <div id="steer">
@@ -77,7 +77,7 @@
       <circle class="face" cx="75" cy="75" r="75"/>
       <circle class="arc" cx="75" cy="75" r="62" pathLength="360" stroke-dasharray="270 360"/>
       <circle class="arc" id="arc" cx="75" cy="75" r="62" pathLength="360" stroke-dasharray="0 360"/>
-      <text id="speed" x="75" y="84"></text><text id="speed_line" class="small" x="75" y="107"></text><text id="speed_end" class="small" x="101" y="133"></text>
+      <text id="speed" x="75" y="84"></text><text id="speed_line" class="small" x="75" y="107"></text><text class="small" x="101" y="133">100</text>
     </svg>
     <button data-hold="w" aria-label="Faster"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
   </div>

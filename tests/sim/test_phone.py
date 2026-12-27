@@ -59,6 +59,13 @@ def size_of(jpeg):
 
 # --- the page ------------------------------------------------------------------------------------
 
+def test_the_moving_pictures_never_go_blank():
+    """An iPhone shows an <img> empty while it decodes the next picture (2026-12-28), a canvas keeps the one before."""
+    page = (PAGE / "index.html").read_text(encoding="utf-8")
+    for picture in ("live", "around", "above"):
+        assert f'<canvas id="{picture}"' in page
+
+
 def test_the_page_and_all_that_it_loads(phone):
     port = phone._server.server_address[1]
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/{phone.code}", timeout=5) as answer:      # as the code says it

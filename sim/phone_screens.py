@@ -15,7 +15,7 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from sim.broadcast import (PANEL, StateHold, banners, battery_bars, gauge_end, sheet_from_above, speed_line, surface_of,
+from sim.broadcast import (PANEL, StateHold, banners, battery_bars, sheet_from_above, speed_line, surface_of,
                            top_texts)
 from sim.picker import RANDOM_KINDS, TrackPicker
 from sim.picker_view import ADDING, card_key, card_track, thumbnail
@@ -131,8 +131,7 @@ class DriveScreen:
                 "view": session.show_view, "over": session.has_track and session.race_over,
                 "banners": [{"text": text, "calm": color == PANEL} for text, color, _ in banners(session)],
                 "menu": list(session.menu_items) if session.menu_open else None, "menu_at": session.menu_index,
-                "speed": round(speed), "speed_end": gauge_end(speed, session.params.speed_max),
-                "speed_line": speed_line(speed, surface_of(session), wheel), "wheel": round(wheel),
+                "speed": round(speed), "speed_line": speed_line(speed, surface_of(session), wheel), "wheel": round(wheel),
                 "battery": None if session.has_track or not session.params.speed_hold else
                 {"bars": battery_bars(session.battery)}, "map": place}, pictures
 

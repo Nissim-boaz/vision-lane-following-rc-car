@@ -46,9 +46,6 @@ HOLD_S = 0.3              # a driving state stays on its chip at least this long
                           # changes from frame to frame, too fast to read
 ANGLE_STEP = 5            # a turn's angle is shown in steps of this many degrees (same reason)
 STATE_DOTS = {"good": (80, 200, 110), "warn": (255, 160, 30), "bad": CURB, "turn": (80, 160, 255)}
-# where the speed gauge's arc can end (%): the real car drives at 5-7 %, which on a 0-100 arc
-# looks like standing still
-GAUGE_ENDS = (10, 15, 20, 30, 50, 70, 100)
 # The battery icon's bars: how many of them for what the battery is worth (% of throttle more than the average one's,
 # driver.speed.SpeedHold). Worked out from how fast the car drives, not from a voltage. In 12 drives of 2026-12-24 and
 # 25 it went down from 3 bars to 0 before the car was charged, and after that from 4 (+0.6 to +0.9) to 1 (-0.9)
@@ -170,13 +167,6 @@ def drive_state(session) -> DriveState:
     side = controller.corner_side if session.driver_drives else 0
     speed = 0.0 if session.paused or session.menu_open else session.wanted.speed
     return driving_state(result.confidence, speed, result.turned_deg, side, controller.in_uturn)
-
-
-def gauge_end(speed: float, top: float) -> int:
-    """Where the speed arc ends (%): the first round step that holds the driver's top speed and the
-    speed now (manual driving may go faster than the driver does)."""
-    most = max(abs(speed), top)
-    return next((end for end in GAUGE_ENDS if most <= end + 1e-9), GAUGE_ENDS[-1])
 
 
 def speed_line(speed: float, surface: str = "tiles", wheel: float = 50.0) -> str:
@@ -517,10 +507,9 @@ def _draw_gauges(screen: pygame.Surface, session: Session, layout: Layout) -> py
     speed, wheel = float(session.wanted.speed), float(session.wanted.wheel)
     r = layout.speed_gauge.w / 2
 
-    # speed: an arc over 270 degrees, filled from the lower left, red when reversing
+    # speed: an arc over 270 degrees for 0 to 100 %, filled from the lower left, red when reversing
     g = layout.speed_gauge
-    end = gauge_end(speed, session.params.speed_max)
-    frac = round(min(1.0, abs(speed) / end), 3)
+    frac = round(min(1.0, abs(speed) / 100), 3)
 
     def speed_face(surf: pygame.Surface, k: float) -> None:
         """The speed gauge's disc and arc, k times the window's size."""
@@ -537,7 +526,7 @@ def _draw_gauges(screen: pygame.Surface, session: Session, layout: Layout) -> py
     screen.blit(label, label.get_rect(center=(g.centerx, g.centery - round(4 * u))))
     cap = layout.unit.render(speed_line(speed, surface_of(session), wheel), True, MUTED)
     screen.blit(cap, cap.get_rect(center=(g.centerx, g.centery + round(28 * u))))
-    mark = layout.unit.render(str(end), True, MUTED)          # where the arc ends, in its gap
+    mark = layout.unit.render("100", True, MUTED)             # where the arc ends, in its gap
     screen.blit(mark, mark.get_rect(center=(g.centerx + round(26 * u), g.centery + round(53 * u))))
 
     # steering wheel, turned like the front wheels, raised so the caption fits under it

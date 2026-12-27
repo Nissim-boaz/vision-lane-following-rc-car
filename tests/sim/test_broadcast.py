@@ -12,7 +12,7 @@ from core.controls import Command                       # noqa: E402
 from driver.lane import Confidence                   # noqa: E402
 from driver.params import Params                       # noqa: E402
 from sim.broadcast import (HOLD_S, KEYS, Layout, StateHold, surface_of, driving_state,    # noqa: E402
-                           gauge_end, render, run_window, speed_line)
+                           render, run_window, speed_line)
 from sim.params import SimParams                       # noqa: E402
 from sim.session import Action, Held, Session          # noqa: E402
 from sim.laps import LapState                          # noqa: E402
@@ -452,12 +452,17 @@ def test_a_held_turn_keeps_counting_its_angle():
     assert hold.update(driving_state(Confidence.ONE_EDGE, 6, 20.0, 1, False), 0.04).text.endswith("20\u00b0")
 
 
-@pytest.mark.parametrize("speed, top, end", [
-    (6.0, 7.06, 10), (0.0, 7.06, 10), (26.0, 7.06, 30), (-30.0, 7.06, 30), (5.0, 14.12, 15), (60.0, 100.0, 100),
-    (0.0, 10.0, 10), (0.0, 45.0, 50),
-])
-def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, end):
-    assert gauge_end(speed, top) == end
+@pytest.mark.parametrize("speed", [0, 13, 50, 100, -30])
+def test_the_speed_gauges_arc_goes_from_0_to_100(speed):
+    from sim.broadcast import CURB, LANE, _draw_gauges
+    pygame.init()
+    s, layout, screen = Session(sim=FAST, params=Params(speed_max=12.6)), Layout((1280, 720)), pygame.Surface((1280, 720))
+    s.wanted = Command(50, speed)
+    _draw_gauges(screen, s, layout)
+    g, r = layout.speed_gauge, layout.speed_gauge.w / 2 - 12.5         # the middle of the arc, 8 to 17 px inside the rim
+    along = np.radians(225 - np.arange(0.5, 270))                     # one place a degree, from the lower left clockwise
+    colors = [screen.get_at((round(g.centerx + r * np.cos(a)), round(g.centery - r * np.sin(a))))[:3] for a in along]
+    assert sum(color == (CURB if speed < 0 else LANE) for color in colors) == pytest.approx(2.7 * abs(speed), abs=2)
 
 
 def test_speed_line_is_the_measured_speed():
