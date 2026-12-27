@@ -14,7 +14,7 @@ def picker(tmp_path, seed=1):
 def test_cards_are_fixed_random_saved_add(tmp_path):
     save(oval_track(), "Mine", tmp_path)
     p = picker(tmp_path)
-    assert [c.kind for c in p.cards] == ["fixed"] * len(FIXED) + ["random", "saved", "add"]
+    assert [c.kind for c in p.cards] == ["fixed"] * len(FIXED) + ["random", "saved", "photo", "add"]
     assert p.cards[len(FIXED) + 1].title == "Mine"
 
 
@@ -50,7 +50,7 @@ def test_delete_asks_then_removes_and_selection_stays_valid(tmp_path):
     for title in ("A", "B"):
         save(oval_track(), title, tmp_path)
     p = picker(tmp_path)
-    last_saved = len(p.cards) - 2
+    last_saved = len(p.cards) - 3                            # before the two cards that add a track
     p.select(last_saved)
     p.ask_delete(last_saved)
     assert p.confirm_delete == last_saved and len(list_saved(tmp_path)) == 2

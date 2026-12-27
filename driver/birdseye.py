@@ -20,7 +20,12 @@ from driver.params import A4_LENGTH_CM, A4_WIDTH_CM, Calibration, Params
 
 
 class BirdsEye:
+    """The top-down view for one camera calibration: a frame unfolded into it (warp), and points taken from the
+    one to the other, both ways."""
+
     def __init__(self, params: Params, calibration: Calibration):
+        """Works out once what every frame needs: the homography, from where the calibration sees the A4 sheet's
+        corners to where they lie in the view, and the maps for warp."""
         self.px_per_cm = params.bev_px_per_cm
         self.near_cm = params.bev_near_cm
         self.width_px = round(params.bev_width_cm * self.px_per_cm)
@@ -40,6 +45,7 @@ class BirdsEye:
 
     @staticmethod
     def _positive_at(matrix: np.ndarray, point: np.ndarray) -> np.ndarray:
+        """The homography, with the sign that gives this point a w > 0."""
         w = matrix[2] @ np.array([point[0], point[1], 1.0])
         return matrix if w > 0 else -matrix
 
@@ -77,6 +83,7 @@ class BirdsEye:
 
     @staticmethod
     def _apply(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
+        """(N, 2) points through a homography."""
         pts = np.asarray(points, dtype=np.float64).reshape(-1, 1, 2)
         return cv2.perspectiveTransform(pts, matrix).reshape(-1, 2)
 

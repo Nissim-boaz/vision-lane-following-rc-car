@@ -31,10 +31,15 @@ from driver.params import A4_LENGTH_CM, A4_WIDTH_CM, Calibration
 
 @dataclass(frozen=True)
 class Mount:
+    """How the camera sits on the car: where the horizon is in its picture, and how it is turned."""
     horizon_row: float = car_specs.HORIZON_ROW     # 640x360 row of the vanishing point straight ahead
     yaw_deg: float = 0.0                           # + = the camera looks to the right of the car
     roll_deg: float = 0.0                          # + = it leans to the left: its picture is turned clockwise, the
                                                    # room's upright edges lean to the right (car_specs.CAMERA_ROLL_DEG)
+
+
+# The camera on the car, the same in every drive (car_specs says how each number was measured): the car's window drives with it
+CAR_MOUNT = Mount(car_specs.CAMERA_HORIZON_ROW, car_specs.CAMERA_YAW_DEG, car_specs.CAMERA_ROLL_DEG)
 
 
 def turned(u: float, v: float, roll_deg: float, cx: float, cy: float) -> Tuple[float, float]:
@@ -70,13 +75,15 @@ def _pinhole(lens: Optional[Lens]) -> Tuple[float, float, float, float, Optional
 def car_calibration(mount: Mount = Mount(), lens: Optional[Lens] = None,
                     h_cm: Optional[float] = None, near_cm: float = 20.0) -> Calibration:
     """The car camera's A4 calibration for this mount and lens (None = today's pinhole). h_cm:
-    the camera's height; None = the one measured for that model (car_specs)."""
+    the camera's height; None = the one measured for that model (car_specs). near_cm: how far
+    ahead of the camera the sheet begins."""
     if h_cm is None:
         h_cm = car_specs.CAMERA_HEIGHT_CM if lens is None else car_specs.LENS_CAMERA_HEIGHT_CM
     fx, fy, cx, cy, scaled = _pinhole(lens)
     half, far = A4_WIDTH_CM / 2, near_cm + A4_LENGTH_CM
 
     def at(x, z):
+        """The floor point x cm to the right and z cm ahead, in the frame (px)."""
         u, v = floor_to_pixel(x, z, mount, fx, cx, h_cm, fy, cy)
         return (round(u, 1), round(v, 1))      # as driver.params._estimated_calibration: the same maps
 

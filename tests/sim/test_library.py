@@ -109,3 +109,68 @@ def test_bad_field_values_are_clean_errors_and_nothing_is_copied(tmp_path, field
 def test_the_good_dict_loads(tmp_path):
     (tmp_path / "good.json").write_text(json.dumps(GOOD), encoding="utf-8")
     assert load(tmp_path / "good.json")[0].name == "Box"
+
+
+def photo_track(sheet=(84, 119)):
+    """An oval whose sheet is a picture: green on its left half, red on its right."""
+    t = oval_track()
+    t.picture = np.zeros((round(sheet[1] * 2), round(sheet[0] * 2), 3), np.uint8)
+    t.picture[:, :sheet[0]], t.picture[:, sheet[0]:] = (0, 200, 0), (0, 0, 200)
+    return t
+
+
+def test_a_track_from_a_photo_keeps_its_picture(tmp_path):
+    t = photo_track()
+    path = save(t, "My board", tmp_path)
+    back, warnings = load(path)
+    assert np.array_equal(back.picture, t.picture) and warnings == []
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["My_board.json", "My_board.png"]
+    assert oval_track().picture is None and np.array_equal(t.scaled(2.0).picture, t.picture)
+
+
+def test_a_copy_and_a_deleted_track_take_their_picture_along(tmp_path):
+    home, away = tmp_path / "tracks", tmp_path / "away"
+    path = save(photo_track(), "הלוח שלי", away)
+    new, _ = import_file(path, home)
+    assert load(new)[0].picture is not None
+    assert save(photo_track(), "הלוח שלי", home).stem == "הלוח_שלי_2"
+    delete(new)
+    assert sorted(f.name for f in home.iterdir()) == ["הלוח_שלי_2.json", "הלוח_שלי_2.png"]
+
+
+def test_deleting_a_track_without_a_picture_leaves_other_pictures_alone(tmp_path):
+    path = save(oval_track(), "Plain", tmp_path)
+    (tmp_path / "Plain.png").write_bytes(b"mine")
+    delete(path)
+    assert (tmp_path / "Plain.png").exists()
+    assert save(photo_track(), "Plain", tmp_path).name == "Plain_2.json"          # and is not written over
+
+
+def test_a_lost_picture_is_a_warning_and_the_lines_are_drawn(tmp_path):
+    path = save(photo_track(), "Lost", tmp_path)
+    path.with_suffix(".png").unlink()
+    track, warnings = load(path)
+    assert track.picture is None and warnings == ["its picture Lost.png is missing"]
+
+
+@pytest.mark.parametrize("content", [b"", b"not a picture"])
+def test_a_broken_picture_is_a_warning_too(tmp_path, content):
+    path = save(photo_track(), "Broken", tmp_path)
+    path.with_suffix(".png").write_bytes(content)
+    track, warnings = load(path)
+    assert track.picture is None and warnings == ["its picture Broken.png is missing"]
+
+
+def test_deleting_a_copied_file_leaves_the_first_one_its_picture(tmp_path):
+    path = save(photo_track(), "First", tmp_path)
+    (tmp_path / "copy.json").write_bytes(path.read_bytes())               # by hand: it names the first one's picture
+    delete(tmp_path / "copy.json")
+    assert load(path)[0].picture is not None and not (tmp_path / "copy.json").exists()
+
+
+@pytest.mark.parametrize("name", ["../secret.png", "C:/x.png", "a/b.png", "photo.exe", 5, ""])
+def test_a_picture_must_be_a_png_beside_its_track(tmp_path, name):
+    path = save(photo_track(), "Odd", tmp_path)
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "picture": name}), encoding="utf-8")
+    with pytest.raises(TrackFileError, match="picture must be the name of a .png file beside the track"):
+        load(path)

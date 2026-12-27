@@ -22,42 +22,43 @@ in 1 minute without leaving the lane. Nobody touches the controls while it drive
 
 | # | Deliverable | Status |
 |---|---|---|
-| 1 | README: problem and scope | in progress |
-| 2 | SRS (Software Requirements Spec) | todo |
-| 3 | Short technical review of FPV car simulations | todo |
+| 1 | README: problem and scope | done |
+| 2 | SRS (Software Requirements Spec) | done: [docs/srs.md](docs/srs.md) |
+| 3 | Short technical review of FPV car simulations | done: [docs/technical-review-simulators.md](docs/technical-review-simulators.md) |
 | 4 | A simulation as close as possible to the real car and video | done |
 | 5 | Control loop that drives the car in the simulation | done |
 | 6 | Overlay on real FPV video: lane center (yellow) + `Wheel %` / `Speed %` | done |
 | 7 | Training mechanism and benchmark (simulation and real video) | done |
-| 8 | Testing strategy | todo |
-| 9 | Recorded races: original video, overlay video, CSV `time, frame, wheel, speed` at the original frame rate | todo |
-| 10 | Live demo in class | todo |
-| 11 | Summary of results | todo |
+| 8 | Testing strategy | done: [docs/testing-strategy.md](docs/testing-strategy.md) |
+| 9 | Recorded races: original video, overlay video, CSV `time, frame, wheel, speed` at the original frame rate | done: `python simulate.py --car --record` writes all three to `output/` (not in the repository) |
+| 10 | Live demo in class | planned |
+| 11 | Summary of results | done: [docs/results.md](docs/results.md) |
 
-Items 4–7 run without the car: the simulator, the driver in it, the overlay on the reference
-FPV videos, and the tuner with its benchmark. The car has been measured (see [The car](#the-car));
-driving it autonomously is the next step.
+The driver runs in the simulator, on recorded videos and on the real car. On the real car it laps the mats in 13-18 seconds
+([results](docs/results.md)).
 
 **Out of scope:** driving in reverse as a way to race (the driver backs up only to find the
 road again after leaving it), obstacle avoidance, other cars on the track.
 
-## How it will work (plan)
+## How it works
 
 ```
-camera frame ──► find lane lines ──► lane center ──► controller ──► wheel, speed ──► UDP packet to car
-                                          │                              │
-                                          └──────── overlay + CSV log ◄──┘
+camera frame ──► top-down view ──► lines and dashes ──► path along the road ──► controller ──► wheel, speed ──► UDP packet to the car
+                                                                │                                   │
+                                                                └────────── overlay + CSV log ◄─────┘
 ```
 
-1. **Perception:** detect the white lane edges / dashed middle line in each frame and
-   compute the lane center a short distance ahead of the car.
-2. **Control:** steer by how far that center is from the middle of the image
-   (a simple PID controller), and slow down in sharp turns.
-3. **Output:** draw the center line in yellow plus `Wheel: 55%  Speed: 60%` on the frame,
-   log one CSV row per frame, and send the command to the car.
+1. **Top-down view:** the measured lens and camera angle turn each frame into a view of the floor from above, in centimeters.
+2. **Perception:** in it the driver finds the road's edge lines and the dashes, the center line between them, corners ahead,
+   and the tip of the island that a U-turn goes around.
+3. **Control:** on a bend the car can follow, it steers toward a point of the center line. A 90 degree corner or a U-turn is as tight as
+   the car's own turning circle, so there it turns at full lock. The driver works out where that has to begin, and ends it by the
+   angle the car has turned.
+4. **Speed:** it measures how fast the car really drives and moves the throttle to hold the speed it wants.
+5. **Output:** the center line in yellow and `Wheel: 55%  Speed: 60%` on the frame, one CSV row per frame, and the command to
+   the car, about 20 times a second.
 
-Requirement from the course: keep it simple (KISS), so any student, not only CS students,
-can run it.
+It was kept simple to run: one `pip install`, one command, and keys that are listed below.
 
 ## Repository layout
 
@@ -71,11 +72,11 @@ driver/                           # the lane-following driver (frame in -> wheel
 sim/                              # the race simulator: tracks, car, camera, race (python -m sim.run)
 tune.py, benchmark.py            # parameter search and the benchmark (see below)
 params/                           # search space, tuned values, tuning report and benchmark table
-tracks/                           # saved tracks, one JSON file each (made on the first save)
+tracks/                           # saved tracks, one JSON file each, from a photo also a picture (made on the first save)
 tests/                            # pytest tests (run: python -m pytest)
 tools/                            # calibration helpers for the real car (see The car)
 starter/beginner_car_control.py   # course starting point: connect to the car and drive it with the keyboard
-docs/                             # design notes and plans
+docs/                             # requirements, testing strategy, results, the simulator review; superpowers/: design notes and plans
 requirements.txt
 ```
 
@@ -118,7 +119,7 @@ the driver read them from there.
 | Camera | 3.0 cm above the floor, just ahead of the front axle, leaning 1.3° to the left |
 | Lens | f = 305 px in the driver's 640x360 frame (about 93° across), horizon at row 199 |
 | Steering | full lock at steering bytes `0x40` / `0xC0` (further values turn no further): right 19° (about 11 cm radius), left only 13.9° (about 15.5 cm) |
-| Video | RTSP, 1280x720, 20 fps |
+| Video | RTSP, 1280x720, 25 pictures a second (measured 2026-12-15/16; the manual says 20). 20-25 of them reach the driver (40 drives of 2026-12-24/25) |
 | Top speed | about 83 cm/s at 100 % (from a review, not measured yet) |
 
 **Lens.** A ruler lying straight ahead on the floor: its edges meet at row 199 (the horizon),
@@ -132,8 +133,16 @@ edges (doors, cupboards) lean to the right, by the median of 59 drives. The floo
 then looks nearer than it is. Before the driver knew this it took the outer line of a wide right
 bend for a line across the road, and began the turn about 10 cm too early (a white board,
 2026-12-24). Now it turns its view back (`CAMERA_ROLL_DEG`). On the car's own boards
-(`real_mat`, `real_mat2`, `real_board`, `real_board2`) the simulated camera leans the same way. Key `C` does
-not measure the lean: the lines of a straight road meet in one point with it or without it.
+(`real_mat`, `real_mat2`, `real_board`, `real_board2`) the simulated camera leans the same way. One look at a
+straight road does not show the lean: its lines meet in one point with it or without it.
+
+**Angle.** The car window drives with one angle of the camera for every drive: the horizon at row 192.5, and the
+camera looking 0.7° to the left (`CAMERA_HORIZON_ROW`, `CAMERA_YAW_DEG`). 21 drives of 2026-12-24/25 were laid along their
+whole way on the traced boards: the horizon was at row 192.2 ± 0.7, and the yaw was -0.7° ± 0.8°, no more than the
+measurement itself scatters. Before, the angle was measured anew for each drive, from one look at a straight road (key `C`, which
+now works only for a camera that was mounted anew). That was off by 2.0 rows and 1.7° (rms), because a car put down a little askew
+looks like a turned camera. Simulated with the errors of 17 such looks, step 13 was over the line 26 times in 42 laps of the pink
+mat. With the one angle it was 10 times, and half a second a lap faster.
 
 **Full lock.** Circles driven at full lock and filmed from above, at 30, 40 and 50 %: the car
 turns wider to the left than to the right, and it slows down hard in a tight turn. It turns
@@ -392,7 +401,7 @@ driver handles this as follows:
   (a wheel of 65 or more, or 35 or less, for a few frames), it keeps turning the same way,
   slowly, for up to 0.8 s until the lane agrees again.
 
-Results in the simulator with the settings of the real car (`params/classic_circle.json`, 115 s
+Results in the simulator with the slow settings of the real car (`params/classic_circle.json`, 115 s
 races, 2026-12-24):
 
 | Track | Lap | Races without leaving the road |
@@ -412,14 +421,17 @@ road four times: full-lock turns began where the road was still straight, or to 
 `board:3` it did once: a right turn went on into the left bend after it. A single run depends a
 lot on chance (drawing details, steering offset, noise), so a change of the driver is judged over
 many seeds and tracks. The camera shake matches the reference videos: smooth, growing with speed,
-none when the car stands still. The numbers of the first simulated car (2026-12-06, faster and
-with a sharper left lock) are in
+none when the car stands still. These races had the simulated car with 15 pictures a second and a
+slower motor. Since 2026-12-25 it has the 24 pictures and the motor of that day's drives, and the
+results of the faster files with it are in
+[docs/superpowers/specs/2026-12-25-speed-steps-design.md](docs/superpowers/specs/2026-12-25-speed-steps-design.md).
+The numbers of the first simulated car (2026-12-06, faster and with a sharper left lock) are in
 [docs/superpowers/specs/2026-12-06-tight-turns-design.md](docs/superpowers/specs/2026-12-06-tight-turns-design.md).
 
 ## Simulator: broadcast window
 
 ```bash
-python simulate.py                                  # the track screen: choose a track, then Race
+python simulate.py                                  # the title screen: LIVE (the real car) or TRACKS (the simulator)
 python simulate.py --track white_board --params my_params.json
 python simulate.py --track long:3                   # a long winding track
 python simulate.py --track random:7 --record        # also save videos + CSV in output/
@@ -453,7 +465,7 @@ race goes on. The race-over banner shows the score. Needs `pygame` (in `requirem
 | `P` | quick pause |
 | `I` | show / hide what the driver sees from above: the road it believes in, the steering point (red) and the far point (blue); under the map, on the car in its place |
 | `B` | bump the car: turn it by 40-120°, either way (see the push benchmark above) |
-| `ESC` | menu: Resume, Restart, Tracks, Quit, and this list of keys |
+| `ESC` | menu: Resume, Restart, Tracks, Main menu (after the title screen), Quit, and this list of keys |
 
 The `≡` button and the Auto / Manual switch can also be clicked. Manual commands go through
 the same delays and car model as the driver's, so driving by hand feels like the real car;
@@ -468,7 +480,21 @@ fills the window. Design:
 
 ## Simulator: choosing, saving and loading tracks
 
-`python simulate.py` opens on the track screen, a grid of cards. Each card shows the track
+`python simulate.py` opens on the title screen. The arrow keys or the mouse choose, `Enter` or a click
+opens, and `ESC` quits:
+
+<p align="center">
+  <img src="docs/images/title_screen.png" alt="The title screen" width="640">
+</p>
+
+- **LIVE** drives the real car, as `python simulate.py --car` does, always with the default driver
+  (`--params` is for the simulator here; with `--car` it is for the car). The computer must be on the car's
+  WiFi: with no picture within 5 seconds, the screen says so. The car stands still until a key is pressed.
+- **TRACKS** opens the track screen of the simulator.
+
+`Main menu` in either window's menu comes back here. `--track` and `--car` skip this screen.
+
+The track screen is a grid of cards. Each card shows the track
 from above, its name, the sheet size and the lap length.
 
 <p align="center">
@@ -482,17 +508,39 @@ from above, its name, the sheet size and the lap length.
   `Enter` saves and `ESC` cancels.
 - **Saved tracks:** one card per file in `tracks/`. The `x` on a card (or the `Delete` key)
   deletes it, after asking.
-- **`+`:** load a track file, for example one someone sent you. It is checked, copied into
+- **From a photo:** makes a track of a real board that was photographed from above (below).
+- **Load a track (`+`):** a track file, for example one someone sent you. It is checked, copied into
   `tracks/` and shown as a new card.
 
 Select a card with a click or the arrows, then press `Race >`, `Enter`, or double click.
 In the race, `T` (or `ESC` → `Tracks`) comes back to this screen; `ESC` here goes back to
-the race. The mouse wheel scrolls when there are more cards than fit.
+the race, or to the title screen when there is none. The mouse wheel scrolls when there are more cards than fit.
+
+**A track from a photo.** Photograph the whole board from as straight above as you can, and choose the picture (JPG or
+PNG; a HEIC picture of an iPhone must be saved as JPG first) on the card `From a photo`.
+
+<p align="center">
+  <img src="docs/images/photo_track.png" alt="The photo screen: the board's corners in the picture, and the road that was found" width="640">
+</p>
+
+1. The program looks for the board's four corners and for the road between its two lines. If a corner is off, drag it
+   onto the board's corner. A lens shows the place enlarged, and the road is looked for again when you let go.
+2. A picture does not say how large the board is. Choose the size: a button when the board has the shape of one of ours
+   (100 x 70 or 160 x 60 cm), else `-` and `+` for its long side.
+3. The arrows show the way the car will drive, at first the one with the tightest turns to the right, where the car's
+   circle is smaller. `Turn around` changes it.
+4. Type a name and press `Add track` (or `Enter`).
+
+The track is now one of the saved ones. Its lines are the ones that were found, and the straightened picture is the floor that the
+simulated camera sees. A toy car on the road is taken out of the picture. A road needs two closed lines, or a color of its
+own. When a gap in a line is longer than about one and a half road widths, the screen says so. How it works, and how exact it is:
+[docs/superpowers/specs/2026-12-27-photo-track-design.md](docs/superpowers/specs/2026-12-27-photo-track-design.md).
 
 **Where tracks are kept, and sharing one.** Saving writes the whole shape (not the random
 number) to `tracks/<name>.json`, so a saved track stays the same even if the track
 generator changes. `tracks/` is part of the repository. To share a track, send the file
-(the other person loads it with `+`, or copies it into their `tracks/`) or commit it.
+(the other person loads it with `+`, or copies it into their `tracks/`) or commit it. A track from a photo has a
+second file beside it, the picture `tracks/<name>.png`: send both.
 Start straight on a saved track by its title or by its file:
 
 ```bash
@@ -526,6 +574,8 @@ curve. This file is a complete track:
 | `line_cm` | edge line width in cm (optional, default 1) |
 | `center_line` | a dashed line in the middle of the road (optional, default true) |
 | `control_points` | `[x, y]` in cm, in driving order; the road closes back to the first point |
+| `left_line`, `right_line`, `dashes` | the lines as they are really drawn, in cm (optional; else they follow from the points and the width) |
+| `picture` | the name of a `.png` beside the file, the board from straight above (optional) |
 
 To write one for a real track, measure points along the middle of the road, one every
 15-30 cm and more in the turns, from one corner of the sheet. On loading, the road must
@@ -541,22 +591,79 @@ python simulate.py --car --record           # also save videos + CSV from the st
 python simulate.py --car --record --params params/classic_out30.json
 ```
 
-Without `--params` the car drives with `params/classic_circle.json`, and so does the simulator
+Put the car down so that the board's U-turns go to the right. Its smallest circle to the left is wider (15.5 cm, to the right 11), and
+a left U-turn does not fit into the road of a mat: in the simulator the car left the first pink mat in every one, at any speed.
+
+Without `--params` the car drives with `params/classic_circle_step14.json`, and so does the simulator
 (`CAR_PARAMS` in `driver/params.py` names the file for both). The car's files:
 
 | File | |
 |---|---|
 | `params/classic_out30.json` | three clean laps of the pink mat (2026-12-23) |
-| `params/classic_circle.json` | the same speeds, with turns that begin and end by the car's own circle ([design](docs/superpowers/specs/2026-12-24-lock-by-the-cars-circle-design.md)): in the simulator it stays on the road where the first file leaves it 16 times in 13 minutes. On 2026-12-24 it drove three laps of the pink mat in a row (85, 92 and 98 s), and also the second pink mat and the long white board. On the other white board, with a narrower road and round corners, its right turns began too early: since then a full lock waits until it ends near the road's middle (`path_wait`), not driven yet |
-| `params/classic_circle_step1.json`, `_step2.json` | the same turns, faster: 7 % in the turns and on the dashes and 6 % with one edge in view, then also 8 % in the first part of a turn. Drive each only after clean laps with the one before it |
+| `params/classic_circle.json` | the same speeds, with turns that begin and end by the car's own circle ([design](docs/superpowers/specs/2026-12-24-lock-by-the-cars-circle-design.md)): in the simulator it stays on the road where the first file leaves it 16 times in 13 minutes. On 2026-12-24 it drove three laps of the pink mat in a row (85, 92 and 98 s), and also the second pink mat and the long white board. On the other white board, with a narrower road and round corners, its right turns began too early: since then a full lock waits until it ends near the road's middle (`path_wait`). The step files have that too, but this board was not driven again |
+| `params/classic_circle_step1.json` ... `_step15.json` | the same turns, faster in small steps (below) |
+
+The step files raise the speed one step at a time ([design](docs/superpowers/specs/2026-12-25-speed-steps-design.md)).
+Drive each only after clean laps with the one before it. Speeds are in %. "Before a corner" is the limit with a line
+across the road near ahead; up to step 9 it is also the speed for the later part of a turn. "Full lock" is the speed for the
+first part of a turn, and from step 10 on for all of it.
+
+| Step | Straights | One edge in view | Before a corner | Full lock | New in this step | Laps of the pink mat |
+|---|---|---|---|---|---|---|
+| 1 | 7.06 | 6.05 | 7.06 | 7.06 | speeds only | clean, 71 s or less (steps 1-3) |
+| 2 | 7.06 | 6.05 | 7.06 | 8.07 | faster first part of a turn | as step 1 |
+| 3 | 7.45 (7.06 by the dashes alone) | 6.05 | 7.06 | 8.07 | speeds only | as step 1 |
+| 4 | 8.4 | 7.06 | 7.06 | 8.07 | the throttle holds the speed (`speed_hold`) | 39.1, 41.6 s |
+| 5 | 8.4 | 7.45 | 7.45 | 8.6 | speeds only | 38.9, 43.4 s, then off the road at the second U-turn: **do not use** |
+| 6 | 9.2 | 7.8 | 7.8 | 9.2 | steers from where the car will be (`steer_ahead_s`) | 24-26 s, up to 2.5 cm over the line |
+| 7 | 10.08 | 8.07 | 8.07 | 9.6 | a better place to begin a U-turn (`uturn_center_cm`) | 22.5, 24.3 s |
+| 8 | 10.08 | 8.07 | 8.07 | 9.6 | locks that begin in time at speed (`path_rest_s`, `uturn_turn_at_cm_s`) | 23.5-24.3 s |
+| 9 | 10.08 | 8.9 | 8.9 | 10.5 | speeds only | 20.9-22.3 s, at most 1 cm over the line |
+| 10 | 10.08 | 10.08 | 8.9 | 10.5 | fast to the end of a turn (`corner_end_deg`) | 17.0, 17.1, 18.7 s, up to 1.3 cm over the line on the long straight |
+| 11 | 10.92 | 10.92 | 10.08 | 10.5 | speeds, and the first of the fixes below | simulated only |
+| 12 | 11.76 | 10.92 | 9.5 (slower than step 11: it comes to the corners faster) | 11.3 | speeds, an earlier end of the turn before a U-turn (`uturn_center_cm`, `uturn_past_deg`), and the fixes below | 13.7-16.2 s, up to 2.8 cm over the line at the second U-turn; in the last drive 14.3 and 14.9 s, then off the road before it (fixed since) |
+| 13 | 12.6 | 11.76 | 9.5 | 11.3 | speeds only, and only between the turns; since its drives also an end for the first turn of an S-bend (`corner_other_way_deg`) | on another pink mat: 16.1, 16.4, 16.6 s, no line crossed; in the first lap 5 cm over the line after the second U-turn. On the first pink mat, with a bulge in the second U-turn: 15.4, 16.7, 17.2 s, up to 0.8 cm over the line there (`speed_hold_climb` came after it) |
+| 14 | 12.6 | 11.76 | 9.5 | 11.3 | an even speed: more throttle at once where the car is too slow (`speed_hold_gain`), and full speed right after a turn (`corner_slow_ends`); the second of two left corners on four frames of the path instead of five (`path_again_frames`) | 15.6, 16.2, 16.2 s over the same bulge, no line touched |
+| 15 | 14.12 (12.6 by the dashes alone) | 11.76 | 9.5 | 11.3, and 14.12 from 45° of a turn on (105° of a U-turn) | faster on the straights, and already so in the last part of a turn (`turn_leave_speed`); since its drive also an earlier end of the first U-turn (`uturn_done_one_edge_then_deg`) and a second left corner that begins in time (`path_again_by_yaw`) | 13.2, 13.3, 14.2, 14.6, 14.3 s, without the two corrections: in the 13.2 s lap up to 1.8 cm over the line, in the others at most a touch of it |
+
+All but step 11 were driven on the real car (up to 2026-12-27). On the first white board step 9 took 18.5-19.8 s a lap and
+crossed no line. Step 12 took 14.6-17.9 s there: four clean laps, and in the fifth it took a right corner for a U-turn and
+left the road. Step 13 took 16.0-17.6 s: five laps, no line crossed. What went wrong in the drives of steps 10 and 12 is fixed
+in the files of steps 12 and 13, and in part in step 11 (the design document lists each fix). Steps 13 to 15
+were driven last, on 2026-12-26/27, with all these fixes and on the pink mat of the drives of step 12.
+
+Lay the mat flat. On 2026-12-26 a bulge 1 cm high in a U-turn slowed the car to 3-5 cm/s for up to 3.5 s in every lap. Since then the
+files of steps 12 to 15 give more throttle at once on such a place (`speed_hold_climb`): in the next drive the car was slow there
+for 1 s at most.
 
 The same window, on the live camera of the car: the driver gets the car's frames and its
 commands go to the car over UDP, about 20 times per second. It always drives on the newest
-frame (older ones are dropped), with the measured `car` calibration. There is no track map,
-no lap count and no off-track detection; the chips show the clock, how old the newest frame
-is (`VIDEO 0.05 s`) and what the driver is doing.
+frame (older ones are dropped), with the measured `car` calibration. There is no track map
+and no off-track detection; the chips show the clock, how old the newest frame
+is (`VIDEO 0.05 s`), the laps, and what the driver is doing.
 
-Drive with the laptop **plugged in**: on battery the driver takes almost twice as long for a frame.
+**Laps.** The car's own camera counts them: `Laps 3`, `Last 18.9 s`, `Best 18.5 s`. Each lap is also printed in the
+terminal:
+
+```
+[10:42:07] lap 3: 18.9 s (best 18.5 s)
+```
+
+- A lap is once around the road from where the car began to drive; there is no need to start at the start line. Laps
+  driven by hand count too.
+- The car is found on the four traced boards (`real_mat`, `real_mat2`, `real_board`, `real_board2`) by the lines it
+  sees. If it is not found within 6 s, a lap is 360 degrees of turning instead, which is less exact.
+- After a stop of 3 s or more the count begins again at 0 when the car drives on, and the best time stays. `R` clears both.
+- Each board has its own best time. A car that is carried back by hand has not driven a lap.
+- The count runs in a process of its own and never steers the car. If it fails, the lap chips disappear and the car
+  drives on.
+
+**The car's battery.** The icon in the top right corner shows how good the car's battery is, 0 to 4 bars. It is judged by
+how fast the car drives for the throttle it gets, not by a voltage, so it is an estimate. It is grey until the car has driven a
+few seconds, and it is shown only with a file that has `speed_hold` (step 4 and later). Worked out for 12 recorded drives, it
+stood at 4 bars after charging and fell to 1 or 0 by the last drives: charge the car then.
+
+Drive with the laptop **plugged in**: on its own battery the driver takes almost twice as long for a frame.
 Plugged in, a frame's command goes out about 22 ms after the frame came in (90 % within 30 ms), and
 the driver uses all of the camera's 25 frames a second (a recorded drive played through the window at
 2560x1440, recording on, 2026-12-24). The camera's own delay, about 0.1 s, comes before that. In Auto
@@ -572,11 +679,9 @@ simulator, with these differences:
 |---|---|
 | `SPACE` | stop now: Manual, speed 0, wheel straight, stop sent at once. If `W` is still held, it counts only after it is released |
 | `P`, `ESC` | the car stops while paused or in the menu, and goes on in Manual at speed 0 |
-| `R` | stops the car, forgets the lane and starts the clock from 0 |
-| `T` | does nothing (one real track) |
-| `C` | measures the camera's angle (pitch and yaw) for about a second, while the car stands still, centred and straight, on a straight road. Press it before the first `M`: the angle changes when the camera is touched or put back on its magnet. `M` without it drives all the same, and the window says so |
-| `[`, `]` | move the steering byte for straight (wheel 50) one byte left / right, shown on screen, to find where the car really drives straight; it lasts until the window closes (then set `STEERING_BYTE_CENTER` in `core/controls.py`) |
-| `.`, `1`-`9`, `0` | lock Auto's speed at 5 %, 10-90 %, 100 %; two digits within a second lock that speed (`1` `5` = 15 %, `0` `7` = 7 %) (the driver still steers, and may still stop or back up); lock it in Manual before `M`. In Manual, `W` then drives at the locked speed at once and `S` stops (for measuring on a bare floor: `python -m tools.tile_odometry`). The same key again unlocks, and so does `R`; `SPACE` stops but keeps the lock. For measuring the speeds: `python -m tools.speed_from_video` |
+| `R` | stops the car, forgets the lane, and starts the clock and the laps from 0 |
+| `T`, `B` | do nothing (one real track) |
+| `C` | only with `python simulate.py --car --measure-camera`, for a camera that was mounted anew at another angle: measures the angle in about a second, and the car drives with it. The car stands still, centred and straight, on a long straight of even width: a road that narrows ahead gives a wrong angle, and the window does not warn of it |
 
 Reverse always reaches the car: below 0 `S` backs up (up to 30 %), and the driver backs up
 when it loses the road (the ladder above).
@@ -592,8 +697,12 @@ The car also stops by itself when:
 - the window is closed, the program quits or crashes, or Ctrl+C is pressed in the terminal.
 
 Recordings (`V`, or `--record`) go to `output/car_<date>_<time>_original.mp4`, `_overlay.mp4`
-and `.csv`, at the camera's size and frame rate. Each CSV row holds the command that was
-really sent, so it is stop where the car was stopped.
+and `.csv`, at the camera's size. Each CSV row holds the command that was
+really sent, so it is stop where the car was stopped. The camera's pictures come unevenly, and the videos show each
+for as long as it lasted: a lap takes as long in the video as it did on the mat. Only a time of more than 2 s
+without a picture is cut out. The videos up to
+2026-12-25 say 20 pictures a second instead, and most of them play up to a quarter too slowly.
+`python -m tools.true_times output/car_X.csv` puts that right, from the times in the CSV.
 
 If no video arrives within 5 s, it exits with a hint to check the WiFi.
 

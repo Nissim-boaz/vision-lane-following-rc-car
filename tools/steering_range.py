@@ -48,6 +48,7 @@ STEPS = [
 
 
 def packet(steering: int) -> bytes:
+    """The car's UDP packet with this steering byte, the throttle always at stop."""
     p = bytearray(BASE_PACKET)
     p[STEERING_BYTE_OFFSET] = steering
     p[THROTTLE_BYTE_OFFSET] = THROTTLE_STOP
@@ -62,6 +63,7 @@ class Sender:
     """Keeps sending the current steering value (throttle stopped) until closed."""
 
     def __init__(self) -> None:
+        """Open the socket and start sending at once, with the wheels straight."""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.steering = CENTER
         self.running = True
@@ -69,11 +71,13 @@ class Sender:
         self.thread.start()
 
     def _loop(self) -> None:
+        """Send the current steering every SEND_EVERY_S."""
         while self.running:
             self.sock.sendto(packet(self.steering), (CAR_IP, CONTROL_PORT))
             time.sleep(SEND_EVERY_S)
 
     def close(self) -> None:
+        """Straighten the wheels, let a few packets go out, then end the thread."""
         self.steering = CENTER
         time.sleep(0.5)                 # a few "straight + stop" packets
         self.running = False
@@ -82,6 +86,7 @@ class Sender:
 
 
 def main() -> None:
+    """Step through STEPS, waiting for Enter at each; straight + stop is sent at the end, also after Ctrl+C."""
     print("Lift the car first: its wheels must not touch anything.")
     input("Press Enter when the wheels are in the air (Ctrl+C to quit)... ")
     sender = Sender()

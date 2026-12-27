@@ -50,6 +50,27 @@ def test_replay_moves_the_memory_by_the_recorded_commands(monkeypatch):
     assert told == recorded[:2]              # before each frame, the command that ran since the last one
 
 
+def test_the_frames_come_at_the_times_of_the_csv_or_else_at_the_videos_rate(tmp_path, monkeypatch):
+    """A car's recording: 20-25 pictures a second, unevenly. At 20 a second the driver's clock ran up to a quarter too slowly."""
+    import cv2
+    import numpy as np
+    import tools.replay_stats as rs
+    out = cv2.VideoWriter(str(tmp_path / "car_1_original.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (640, 360))
+    for _ in range(4):
+        out.write(np.full((360, 640, 3), 120, np.uint8))
+    out.release()
+    (tmp_path / "car_1.csv").write_text("time,frame,wheel,speed,center_offset\n"
+                                        "5.0,0,50,8,\n5.033,1,50,8,\n5.1,2,50,8,\n5.14,3,50,8,\n", encoding="utf-8")
+    came, step = [], rs.Driver.step
+    monkeypatch.setattr(rs.Driver, "step", lambda self, frame, t: came.append(t) or step(self, frame, t))
+    video, csv = str(tmp_path / "car_1_original.mp4"), str(tmp_path / "car_1.csv")
+    for more, times in ((["--commands", csv], [5.0, 5.033, 5.1, 5.14]), ([], [0, 0.04, 0.08, 0.12]),
+                        (["--commands", csv, "--fps", "10"], [0, 0.1, 0.2, 0.3])):
+        came.clear()
+        assert rs.main(["--video", video, *more]) == 0
+        assert np.allclose(came, times), more
+
+
 def test_the_camera_file_next_to_a_recording_is_found(tmp_path):
     from tools.replay_stats import camera_file_for
     video = tmp_path / "car_20261216_101010_original.mp4"

@@ -57,10 +57,13 @@ class Calibration:
 
 def _estimated_calibration(horizon_row: float, h_cm: float = car_specs.CAMERA_HEIGHT_CM, f_px: float = 370.0,
                            near_cm: float = 20.0) -> Calibration:
+    """Where the A4 sheet would appear by the formulas above, for a camera whose horizon row, height and focal
+    length (pixels) are known or assumed: no sheet has to be laid on the floor."""
     far_cm = near_cm + A4_LENGTH_CM
     half = A4_WIDTH_CM / 2
 
     def at(x_cm, z_cm):
+        """The pixel (column, row) of a floor point x_cm to the right and z_cm ahead."""
         return (round(320 + f_px * x_cm / z_cm, 1), round(horizon_row + f_px * h_cm / z_cm, 1))
 
     return Calibration([at(-half, near_cm), at(half, near_cm), at(half, far_cm), at(-half, far_cm)],
@@ -148,24 +151,57 @@ class Params:
     turn_fast_to_deg: float = 35.0    # ...until the car has turned this much: the motor follows a lower speed 0.5 s
                                       # later, and slows down for about 0.4 s more
     uturn_fast_to_deg: float = 125.0  # ...in a U-turn
+    turn_leave_speed: float = 0.0     # ...and speed % in the last part of a turn, so that the car is fast again when it is over
+                                      # (0 = off). The motor answers after 0.24 s and then slowly: the car came out of its right
+                                      # turns at 13-17 cm/s, half as fast as the road after them allows (simulated, step 14).
+                                      # There the wider circle of a faster car (12.6 cm at 15-17 cm/s, 11.3 at 3-9) costs
+                                      # little room: over the last 30 degrees 1 cm more radius is 0.13 cm to the side
+    turn_leave_deg: float = 45.0      # ...from this angle of the turn on (up to turn_fast_to_deg, uturn_fast_to_deg)
+    uturn_leave_deg: float = 105.0    # ...in a U-turn
     corner_slow_cm: float = 30.0      # a line across this near (any side, or none yet; up to corner_side_keep_s ago): no faster than corner_speed
+    corner_slow_ends: bool = False    # on/off: ...and a corner that was turned is no longer ahead. Without it the car
+                                      # went on at corner_speed for 1.0-1.5 s after both right corners of a lap, on a
+                                      # free road (run 20261225_134705)
     corner_done_deg: float = 25.0     # the turn ends on a lane within this of straight ahead, no line across,
+    corner_end_deg: float = 0.0       # ...and earlier for a car that turns fast (needs steer_ahead_s; 0 = off): within
+                                      # this once the car has answered. At the real mat's corners it turns 45 deg/s at
+                                      # 9 cm/s and 65 at 13, so by its answer 14 or 21 deg more (the placed drives of
+                                      # 2026-12-25). With this the turn's end needs no slowing down for either
+                                      # (turn_fast_to_deg, uturn_fast_to_deg): slowed for it, the car crept out of its
+                                      # turns at 4-6 cm/s, 2.4 s of a 21 s lap: under 9 % the motor hardly moves it at full lock
     corner_done_past_deg: float = 0.0 # ...or, on a lane sure enough and past corner_done_out_deg (a U-turn:
                                       # uturn_done_one_edge_deg), turned up to this far the other way (0 = off): the
                                       # car has turned enough, or the road ahead already bends back. Without it a
                                       # left lock just before a right U-turn (the real mat's L90, simulated
                                       # 2026-12-24) ran on to its 150 deg cap: the lane read 19-28 deg to the right
+    corner_other_way_deg: float = 0.0 # ...or, on one edge too and past OTHER_WAY_MIN_DEG (not a U-turn), where the road
+                                      # ahead goes at least this far to the other side for corner_done_frames frames (0
+                                      # = off): an S-bend. Its second half begins before the car sees the lane that the
+                                      # other rules want, and the lock of a left bend of 50-70 deg ran on to its 150 deg
+                                      # cap, off the road (made-up boards board:1, 3 and 5, simulated 2026-12-26)
     corner_on_to_uturn: bool = False  # on/off: a turn with an island's tip ahead on the other side (a U-turn the other
                                       # way follows) goes on until the U-turn's circle fits around the island
                                       # (driver/turn_plan.UturnApproach), not until corner_done_deg short of straight.
                                       # The real mat's second U-turn needs the car 3 cm out of the road's middle
                                       # (+-1.3 cm: its circle fills both roads); the phone's videos of 2026-12-22/23
                                       # show it 0-1 cm out of it
+    uturn_center_cm: float = 0.0      # ...with the circle's center this far to the car's side of the island's axis
+                                      # (cm). In eight filmed laps (2026-12-24/25) the driver took the car to be 1.2 cm
+                                      # farther from the axis than it was (0.4-2.2), and it came out of the real mat's
+                                      # second U-turn 1-3.5 cm over the outer line, with 2-5 cm to spare at the island
+    uturn_past_deg: float = 12.0      # ...but the turn goes on past straight ahead by this much at most: over the 5 cm
+                                      # that are left it moves the car 1-2 cm
+    uturn_wait_deg: float = 0.0       # ...and until so many degrees it goes on once the island was seen but its place
+                                      # is not known yet (0 = the lane's word ends it). In run 20261225_121916 that word
+                                      # came after 70 and 74 deg, the turn ended 11-21 deg short, and the car went 1.1-1.5
+                                      # cm over the outer line; in the lap that ended by the place, after 98 deg, it did not
     corner_done_cm: float = 4.0       # its steering point at most this far to the side,
     corner_done_out_cm: float = 0.0   # ...or up to this far to the turn's outer side (the car ended on the inner side; 0 = corner_done_cm)
     corner_done_out_s: float = 0.0    # ...but to the outer side only after this long in the turn (earlier the car cannot have turned enough)
     corner_done_frames: int = 3       # that many frames in a row,
     corner_min_s: float = 1.0         # held at least this long...
+    corner_min_deg: float = 0.0       # ...or, with turn_by_angle, until the car has turned this much (0 = off): at
+                                      # 15 cm/s the real mat's right corners take 0.96-1.3 s, and are told to end before
     corner_max_s: float = 8.0         # ...and at most this long (the real car is slow)
     corner_stuck_deg_s: float = 0.0   # ...unless the turn is measured (turn_by_angle) and faster than this on average (0
                                       # = off): then its angle ends it. One throttle turns the car at 14-24 deg/s on the
@@ -177,11 +213,24 @@ class Params:
     corner_rest_s: float = 2.0        # no new corner turn this soon after one (it sees its own corner's lines)
     corner_rest_same_side: bool = False  # ...only to the same side (a corner the other way is a new one)
     corner_turn_left_cm: float = 0.0  # a left corner turns at this distance instead (its full lock is wider; 0 = corner_turn_cm)
+    corner_turn_at_cm_s: float = 0.0  # both distances are for this speed: a faster car's lock begins as much earlier
+                                      # as it drives until its wheels answer (0 = at the same distance at any speed).
+                                      # They were found at 8-14 cm/s. Simulated at 25 (the car as measured in the night
+                                      # of 2026-12-25) it came out of the pink mat's right corners at the outer line,
+                                      # with 0.7 cm of room (over it by up to 2.2) and 6-8 cm on the inner side
     uturn_turn_cm: float = 0.0        # a U-turn (uturn_cue: its island's tip seen ahead) locks this near instead: from
                                       # corner_turn_cm on, the car drives the rest by its own motion (0 = as any corner).
                                       # At 17 cm the circle's inner side ran over the island's line: the real car's
                                       # middle passed 1.5 cm from its tip and 11 cm from the outer line (phone video
                                       # of the three clean laps, 2026-12-23)
+    uturn_turn_at_cm_s: float = 0.0   # ...as measured at this speed: a faster car drives on farther before it answers
+                                      # (turn_plan.STEER_LAG_S), so its lock begins as much earlier (0 = at any speed
+                                      # alike). Those laps came in at 8-10 cm/s; at 13-16 (20261225_010432) the lock
+                                      # took hold 1-1.5 cm deeper in the U-turn
+    uturn_turn_by_nose: bool = False  # on/off: ...and right after a turn the other way (corner_on_to_uturn), as much
+                                      # earlier as the nose then points past the road's direction, away from the
+                                      # island: 15 deg take the circle 3 cm deeper into the U-turn. The real mat's
+                                      # second one began at +10 to -5 deg (2026-12-25), and leaves 1 cm to spare
     path_lock: bool = False           # on/off: with along_path, a left corner's full lock also begins where the path
                                       # says it ends path_lock_left_cm beside the road's center (driver/turn_plan.py):
                                       # the line across alone was read late in 8 of 32 real left locks. Not a right
@@ -190,6 +239,43 @@ class Params:
                                       # began their lock at -1.4 to -3.0 cm, the second ones at 0.0 to 0.3. The real
                                       # car's file has -2.5: after the second one comes the right U-turn, which needs
                                       # the car on that side (+-1.3 cm), and an error to this side is harmless
+    path_lock_again: bool = False     # on/off: ...and right after another left turn three frames of it will do, and it may
+                                      # be late, where a line across shows that corner too (turn_plan.LINE_SIGHTINGS). Run
+                                      # 20261225_123822: the path was believed 0.2 cm too late, so the lock waited for the
+                                      # line until corner_rest_s was over, 0.4 s or 5 cm; the car came 5 cm too near the
+                                      # U-turn's island, and out of the U-turn 2.8 cm over the line
+    path_again_frames: int = 0        # ...and without that line so many frames of the path that agree will do for the
+                                      # second of two left corners (0 = as for any other left corner,
+                                      # turn_plan.SIGHTINGS). With the line and without it, one frame after them may be
+                                      # missing or odd. Run 20261225_134705, first lap: four frames agreed, then one was
+                                      # odd and the path out of sight for 0.4 s. The lock began 4 cm late, and the car
+                                      # came out of the U-turn after it 5 cm over the line. (Four wrong frames in a row
+                                      # still begin it too early, in one of 26 recorded corners: path_open_cm is for that)
+    path_again_by_yaw: bool = False   # on/off: ...and from frame to frame the place where the second lock would end moves with
+                                      # the car's turning too (the camera's yaw), not with its way alone. For 0.2 s after the
+                                      # first lock the car still turns left, 3 deg a frame, and each takes that place 0.8 cm
+                                      # back: over 146 frames of seven drives (2026-12-25 to 27) it was 0.5 cm a frame off by
+                                      # the way alone, 0.0 with the yaw. The frames seemed to disagree, were begun anew, and
+                                      # in two of six laps of run 20261227_001657 the second lock came 0.10 and 0.17 s late:
+                                      # out of the U-turn after it, 0.0 and 0.2 cm from the line (the others 1.1-1.9). Not for
+                                      # a first left lock: its place was tuned without this, and in the simulator it began
+                                      # 0.6 cm too early with it
+    path_open_cm: float = 0.0         # with turn_by_angle: a left lock that would end farther in than this, by the path as
+                                      # the turn's first part shows it, goes straight on once for what is missing, if
+                                      # that is turn_plan.OPEN_LEAST_CM (1.5) or more: with -3 from -4.5 on
+                                      # (Controller._opened; 0 = never). Run 20261225_132323, third lap: the wheels had
+                                      # not come back from the first left corner, the second one's circle was tight, and
+                                      # the car left the road before the U-turn. 11 to 16 deg into the turn the path said
+                                      # -6 to -10 cm; in the other eight laps of three filmed drives it said +2 to -5.
+                                      # At -3 the car comes to that U-turn 1.4 cm inside its outer line: each cm that
+                                      # the path says farther in was 1.15 cm on the film (the simulated car comes 1 cm
+                                      # less far in, so -2.5 brought it over the line after the U-turn). In a left bend
+                                      # of about 170 deg whose island was not seen it is wrong: 2-3 cm farther out on the
+                                      # bend's second half (simulated on real_board2, 1 of 32 times)
+    path_rest_s: float = 0.0          # ...and it may begin this soon after the last turn (0 = corner_rest_s, a rest from
+                                      # the lines of the corner just turned, which are no such path). At 16 cm/s 0.6 s are
+                                      # 7-10 cm: in twelve filmed laps of 2026-12-24/25 the second left lock began right
+                                      # after the rest, up to 4 cm late, and the car came 3-5 cm too near the U-turn's island
     path_wait: bool = False           # on/off: with path_lock, a corner whose line across is near enough still waits
                                       # until the path, moved onto the road's middle, says that the lock ends
                                       # path_wait_cm beside it. How far the line is says little where the outer line
@@ -206,6 +292,11 @@ class Params:
     corner_pre_right_wheel: float = 50.0  # ...and steer at most this far (wheel units) toward it: the full lock turns
     corner_out_right_wheel: float = 50.0  # ...and at most this far away from it (a gentle move out, not a swerve)
     corner_done_confidence: int = 1   # a corner turn ends only on a lane at least this sure (1 one edge, 2 dashes, 3 both)
+    corner_done_first_sure: bool = False  # on/off: ...in the first of the corner_done_frames or just before them; the
+                                      # others may show one edge of that road. In a fast car the inner line leaves the
+                                      # view as the road comes straight ahead: simulated on real_board, both lines were
+                                      # seen in one frame, or last when the road was 0.4 deg too far to the side; the
+                                      # lock waited for 150 deg and the car left the board by 8 cm (2026-12-25)
     corner_done_one_edge_s: float = 0.0  # ...but on one edge after this long in the turn (0 = never): a long
                                       # turn has turned enough, and one edge straight ahead is the road after it
     corner_done_line_cm: float = 0.0  # a line across farther than this does not hold a corner turn (the next corner; 0 = any)
@@ -225,9 +316,20 @@ class Params:
                                              # along; of the 88 right turns of 18 drives (2026-12-22 to 24) this ends
                                              # five, each with both edges of the next road in view within 0.5 s. On
                                              # a wide bend (a white board, 2026-12-24) one edge is all there is
+    corner_done_clear_cm: float = 0.0        # ...no line nearer than this (0 = no line at all). Simulated on real_board, the
+                                             # camera turned by 1.2 deg and more from where the driver took it to look: one
+                                             # edge in view, the next bend's line 30-38 cm ahead, and the lock went on to 150 deg,
+                                             # off the road, 9 times in 43 laps. With 25 cm never, and none of the 658 locks of
+                                             # 70 recordings (2026-12-22 to 25) changes
     uturn_done_one_edge_deg: float = 150.0   # ...uturn_done_one_edge_s (0 = as any turn): a U-turn's false
                                              # one-edge views reached 110-112 deg (single frames 144-146),
                                              # its real end showed from 153-159 deg
+    uturn_done_one_edge_then_deg: float = 0.0  # ...or, with steer_ahead_s, once the car will have turned this much when its
+                                             # wheels answer (0 = off): the limit above is from 25-45 deg/s, where 5-15
+                                             # deg were still to come. At 130 deg/s it is 40, the real end shows on one
+                                             # edge from 140 deg on, and step 15 waited for 150 once: 17 deg past the road
+                                             # instead of 3-11 before it, and 2 cm over the line (run 20261227_001657).
+                                             # With 180 that lock ends 0.12 s sooner, and none of 54 others changes
     corner_done_out_deg: float = 65.0        # ...corner_done_out_s (a U-turn: not before uturn_done_one_edge_deg)
     uturn_done_inner: bool = False           # on/off: a U-turn ends on one edge only with its steering point
                                              # on the inner side (0..corner_done_cm). Run 161323, 23.4 s: at
@@ -261,6 +363,11 @@ class Params:
     pair_min_width_frac: float = 0.75  # once the road width is known, two lines closer than this part
                                        # of it are not the road's sides: a row never cuts a road
                                        # narrower than it is (start-line squares, crossing stripes)
+    pair_keep_frac: float = 0.0        # ...but the one within this part of the width of where the last frame's road has
+                                       # that side stays (0 = neither does). On a white board drawn by hand the gaps
+                                       # between the dashes nearly closed, and for one frame they were one line, 7 cm
+                                       # from the road's left one: with both dropped the road was lost, and found again
+                                       # beside the board's border (simulated real_board, 2026-12-25)
     max_jump_frac: float = 0.25
     max_rejected_frames: int = 3       # after this many rejected jumps, believe the new lane
     width_smoothing: float = 0.2
@@ -280,6 +387,12 @@ class Params:
     steer_lookahead_per_speed_s: float = 0.0  # the steering point moves this many cm farther per cm/s of
                                       # speed (a fixed point close ahead over-corrects at speed); 0 = off
     steer_lookahead_max_cm: float = 25.0  # ...up to this far
+    steer_ahead_s: float = 0.0        # the wheel is chosen for where the car will be when it answers: this long after
+                                      # the picture (turn_plan.STEER_LAG_S: 0.25), moved by the commands it already
+                                      # has; the steering point moves as much farther (0 = off). With the point
+                                      # 12.9 cm ahead of the rear axle, pure pursuit weaves once the car drives
+                                      # 6.7 cm in that time, and 15 cm/s are 3.8 cm: simulated on real_mat2, it
+                                      # steered into a bend for 0.8 s and came into the next corner 45 deg askew
     near_window_cm: float = 18.0      # the lane counts as found only with center points this near (both edges of a 32 cm road show from ~15 cm)
     speed_lookahead_cm: float = 30.0
     wheelbase_cm: float = car_specs.WHEELBASE_CM
@@ -295,6 +408,16 @@ class Params:
                                       # circle as far as that yaw says; off: by the commands' alone, which start
                                       # 0.25 s before the car does and read a full lock 0.4-1.3x (driver/yaw.py)
     steer_gain: float = 1.0
+    speed_hold: bool = False          # on/off: the car's speed is measured by its camera (driver/speed.py): the way
+                                      # it drove is counted by it, and the throttle follows, so that the car is as
+                                      # fast as the speeds below mean on an average day (car_specs' table for the
+                                      # mat, with on_mat), whatever the battery gives
+    speed_hold_gain: float = 0.0      # ...and % more throttle for each cm/s that the car will be too slow, or less when
+                                      # too fast (SpeedHold._push; 0 = the battery alone, which is learned over seconds).
+                                      # Run 20261225_134705: 8.4 % drove the long straight at 17 cm/s, and between the two
+                                      # left corners at 3 to 9 (filmed from above)
+    speed_hold_climb: float = 0.0     # ...and at most so much more throttle (%) where the ground takes it at once, as a
+                                      # bulge in the mat does (SpeedHold._climb; 0 = off): the battery is not blamed for it
 
     # --- speed (%) ---
     # [curvature in 1/cm, speed %] pairs; straight = 0 curvature, hairpin ~ 0.12
@@ -340,6 +463,10 @@ class Params:
                                       # steering point (else both are the line's end: nothing more to see)
     far_point: bool = False           # on/off: move to the outside of the road while a turn is ahead
     wide_margin_cm: float = 1.0       # ...as far as leaves this between the car's side and the edge line's inner side,
+    uturn_margin_cm: float = 0.0      # ...and this before a U-turn (0 = wide_margin_cm): every cm nearer to the outer line
+                                      # there is a cm of room at its other end. With 1.5 the car came to the pink mat's first
+                                      # one at 92.8-94.1 cm across it and out of it with 1.9-2.3 cm to spare, with 2.5 at
+                                      # 91.0-92.5 and with -0.2 to 1.1 (three filmed drives of 2026-12-25)
     wide_step_cm: float = 0.5         # moving out by at most this per frame...
     wide_return_cm: float = 0.3       # ...and back by at most this per frame
     along_path: bool = False          # on/off: the path walked along the road (driver/simple/perception.py)
@@ -349,6 +476,12 @@ class Params:
     uturn_cue: bool = False           # on/off (with along_path): an island's tip ahead, a line that turns back,
                                       # is a U-turn to its side, held until the turn (#50: the far point and
                                       # the line across both failed before the real mat's second right U-turn)
+    uturn_tip_seen_cm: float = 0.0    # a lock to the right is a U-turn's once its tip was in view for so many cm of driving
+                                      # (0 = any tip does; more than turn_plan.TIP_SEEN_CM, 2, changes nothing: that much
+                                      # is believed for uturn_keep_s in any case). Of 277 right locks (2026-12-24/25) one
+                                      # false tip was there when the lock began, seen for 1.0 cm: at a corner of the first
+                                      # white board, and the car turned 190 deg and left the road (run 20261225_130138,
+                                      # 82.3 s). The islands were in view for 1.8 cm at least, at 10 % and more for 4.3
     uturn_keep_s: float = 0.0         # a corner turn is a U-turn also when the tip was last held up to this long before
                                       # it (0 = only at its start): in 3 of 12 U-turns the tip's memory let go of it
                                       # 0.30-0.43 s before the full lock, the car past it. Held, not seen: the
@@ -420,16 +553,18 @@ _POSITIVE = {
     "yaw_deg_px", "yaw_max_deg_s", "yaw_max_gap_s",
 }
 # values that must be >= 0
-_NON_NEGATIVE = {"turn_commit_wheel", "turn_commit_ramp", "march_min_tilt", "back_s", "search_s",
-                 "wide_margin_cm", "steer_lookahead_per_speed_s",
+_NON_NEGATIVE = {"corner_turn_at_cm_s", "turn_commit_wheel", "turn_commit_ramp", "march_min_tilt", "back_s", "search_s",
+                 "wide_margin_cm", "uturn_margin_cm", "uturn_tip_seen_cm", "steer_lookahead_per_speed_s", "steer_ahead_s",
                  "line_far_threshold", "line_far_from_cm", "line_far_cm", "poly_line_span_cm", "dash_first_rows", "corner_done_out_cm", "corner_done_out_s",
                  "corner_turn_left_cm", "corner_out_right_cm", "corner_pre_right_wheel", "corner_done_line_cm",
                  "corner_out_right_wheel", "far_bend_min_cm", "far_out_wheel", "corner_done_one_edge_s",
-                 "corner_exit_hold_s", "path_after_corner_s", "jolt_after_corner_s", "corner_done_past_deg", "uturn_turn_cm",
-                 "turn_fast_speed", "turn_fast_to_deg", "uturn_fast_to_deg",
-                 "corner_done_one_edge_deg", "uturn_done_one_edge_deg", "corner_done_out_deg", "corner_max_deg",
-                 "uturn_max_deg", "yaw_min_response", "corner_done_one_edge_right_deg", "corner_done_clear_s", "yaw_missing_max",
-                 "mend_gap_cm", "corner_side_max_cm", "uturn_keep_s", "corner_stuck_deg_s"}
+                 "corner_exit_hold_s", "path_after_corner_s", "jolt_after_corner_s", "corner_done_past_deg", "corner_other_way_deg", "corner_end_deg", "corner_min_deg", "uturn_turn_cm", "uturn_turn_at_cm_s", "path_rest_s", "uturn_center_cm", "uturn_past_deg", "uturn_wait_deg",
+                 "turn_fast_speed", "turn_fast_to_deg", "uturn_fast_to_deg", "turn_leave_speed", "turn_leave_deg", "uturn_leave_deg",
+                 "corner_done_one_edge_deg", "uturn_done_one_edge_deg", "uturn_done_one_edge_then_deg", "corner_done_out_deg",
+                 "corner_max_deg",
+                 "uturn_max_deg", "yaw_min_response", "corner_done_one_edge_right_deg", "corner_done_clear_s", "corner_done_clear_cm", "yaw_missing_max",
+                 "mend_gap_cm", "corner_side_max_cm", "uturn_keep_s", "corner_stuck_deg_s", "pair_keep_frac",
+                 "speed_hold_gain", "speed_hold_climb", "path_again_frames"}
 
 
 def _check(name: str, value, default):
@@ -454,6 +589,7 @@ def _check(name: str, value, default):
 
 
 def _speed_table(value) -> List[List[float]]:
+    """The speed_table of a parameters file, checked: [curvature in 1/cm, speed %] pairs, the curvatures rising."""
     ok = isinstance(value, list) and value and all(
         isinstance(p, list) and len(p) == 2 and all(_is_number(v) for v in p) for p in value
     )
@@ -466,6 +602,8 @@ def _speed_table(value) -> List[List[float]]:
 
 
 def _calibrations(value) -> Dict[str, Calibration]:
+    """The calibrations of a parameters file, checked: for each named camera the four corners of the A4 sheet in the
+    frame, and how far ahead (cm) its near edge lies. A lens is not read here: it has its own file."""
     if not isinstance(value, dict):
         raise ValueError(f"calibrations must be an object of named cameras, got {value!r}")
     out = {}
@@ -488,10 +626,11 @@ def _calibrations(value) -> Dict[str, Calibration]:
 # What drives when no --params is given, on the real car (simulate.py --car) and in the simulator alike:
 # a race there shows the driver that is on the car. Params() alone is the driver before the car was
 # measured: its 70/45/20 % are 77/69/42 cm/s on the measured car, and in the simulator it left the
-# white board in each of 4 races. This file left neither that track (4 races) nor the real mat (2);
-# classic_out30.json, with the three clean laps of 2026-12-23 on the real car, left the simulated
-# mat in both.
-CAR_PARAMS = Path(__file__).resolve().parents[1] / "params" / "classic_circle.json"
+# white board in each of 4 races. This file drove the pink mat on 2026-12-26 in
+# 15.6-16.2 s a lap and touched no line; step 13, an hour before, took 15.4-17.2 s there and was up to
+# 0.8 cm over one. Step 15 is faster (13.2-14.6 s, 2026-12-27), but was up to 1.8 cm over a line in one of its
+# five laps; it was corrected since, and not driven again. classic_circle.json takes 85-98 s.
+CAR_PARAMS = Path(__file__).resolve().parents[1] / "params" / "classic_circle_step14.json"
 
 
 def load_params(path: Optional[Union[str, Path]]) -> Params:

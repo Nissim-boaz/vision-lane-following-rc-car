@@ -109,6 +109,15 @@ def test_far_bend_moves_to_the_outer_side(side):
     assert c.wide_offset_cm == pytest.approx(-side * ROOM)
 
 
+@pytest.mark.parametrize("uturn_side, room", [(0, ROOM), (1, ROOM + 0.6)])
+def test_before_a_u_turn_the_car_may_come_nearer_to_the_outer_line(uturn_side, room):
+    p = replace(ON, uturn_cue=True, uturn_margin_cm=ON.wide_margin_cm - 0.6)
+    c = Controller(p)
+    tip = dict(uturn_side=uturn_side, uturn_cm=20.0, uturn_seen_cm=5.0) if uturn_side else {}
+    run(c, [replace(lane(p.far_bend_full_cm, p=p), **tip)] * 30)
+    assert c.wide_offset_cm == pytest.approx(-room)
+
+
 def test_small_bend_is_no_turn_and_the_shift_ramps():
     c = Controller(ON)
     run(c, [lane(ON.far_bend_min_cm * 0.9)] * 30)

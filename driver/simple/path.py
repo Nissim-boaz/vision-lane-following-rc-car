@@ -35,12 +35,15 @@ START_AXIS_CM = 4.0     # carried points this near the start give the walk's fir
 
 @dataclass
 class Path:
+    """The road's center line as a chain of points (see above), with distances and directions along it."""
     xy: np.ndarray                  # (N, 2) center points near to far, SAMPLE_CM apart
     seen: np.ndarray                # (N,) the points this frame's lines support
     s: np.ndarray = field(init=False, repr=False)
     _heading: np.ndarray = field(init=False, repr=False)
 
     def __post_init__(self):
+        """How far along the chain each point is (s, cm), and the road's direction there (radians, 0 = forward,
+        + = to the right; it counts on past half a turn)."""
         self.xy = np.asarray(self.xy, float).reshape(-1, 2)
         self.seen = np.asarray(self.seen, bool)
         seg = np.hypot(*np.diff(self.xy, axis=0).T) if len(self.xy) > 1 else np.zeros(0)
@@ -122,6 +125,7 @@ class Path:
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
+    """The unit vector in the direction of v; straight ahead when v has no length."""
     n = np.linalg.norm(v)
     return v / n if n > 1e-9 else np.array([0.0, 1.0])
 
@@ -129,7 +133,22 @@ def _unit(v: np.ndarray) -> np.ndarray:
 def walk_path(points, carried_xy: np.ndarray, carried_w: np.ndarray, sp: SimpleParams) -> Optional[Path]:
     """The path along the road, walked from the car through this frame's lines (points, typed
     and with tangents) and the carried points (with their weights). None when there is too
-    little to walk on."""
+    little to walk on.
+
+        each line point estimates the road's center, for both ways its line may run (oriented_estimates)
+        no estimate and no carried point: None
+        start = the weighted mean of the estimates and carried points nearest the car
+        heading = along the carried points near the start, the way they were walked; else straight ahead
+        until max_length_cm of road:
+            a line that runs against the heading: its points count with their other estimate
+            what lies within reach_cm of the next point, and ahead of this one:
+                something: turn toward its weighted mean, no tighter than min_radius_cm
+                    more than max_turn_deg turned in all: stop
+                nothing: straight on; gap_cm of that in a row: stop
+            take the next point; it is seen when one of this frame's lines was within reach
+        drop the end that nothing supported, and smooth the chain
+        shorter than MIN_LENGTH_CM: None
+    """
     from driver.simple.points import oriented_estimates      # points.py imports this module
 
     est_f, est_b, line_w = oriented_estimates(points, sp)
@@ -182,6 +201,7 @@ def walk_path(points, carried_xy: np.ndarray, carried_w: np.ndarray, sp: SimpleP
     px, py = float(pos[0]), float(pos[1])
     chain, seen = [(px, py)], [False]
     gap = 0.0
+    # the walk: from (px, py), heading (hx, hy), one step after the other; gap: how far it has gone on nothing
     for _ in range(int(sp.max_length_cm / step)):
         if len(turns):
             back = tx * hx + ty * hy < 0

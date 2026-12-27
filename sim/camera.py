@@ -48,12 +48,14 @@ INK_DIFF = 24                   # a floor pixel this far (B + G + R) from the pa
 
 
 def _load_backdrop() -> np.ndarray:
+    """The photo of the hall (read with numpy, which also takes non-ASCII paths)."""
     return cv2.imdecode(np.fromfile(str(BACKDROP_PATH), np.uint8), cv2.IMREAD_COLOR)
 
 
 class Camera:
     def __init__(self, sim: SimParams, texture: Texture, rng: np.random.Generator,
                  backdrop: Optional[np.ndarray] = None):
+        """Everything that stays the same over a race is made here once, so that a frame is drawn quickly."""
         self.p = sim
         self.tex = texture
         self.rng = rng
@@ -69,6 +71,8 @@ class Camera:
     # --- set-up -----------------------------------------------------------------
 
     def _build_floor_rays(self) -> None:
+        """For every pixel below the horizon, the floor point it sees: z cm ahead of the camera and x cm to the
+        right."""
         p = self.p
         self.first_row = int(math.floor(p.horizon_row + 0.5)) + 1
         self.lens_center = pinhole(load_lens() if p.lens else None)[2:]
@@ -127,11 +131,13 @@ class Camera:
         return out
 
     def _build_mipmaps(self) -> None:
+        """The floor's picture at full size and halved again and again, for rows that see it from far."""
         self.mips = [self._shiny(self.tex.image)]
         for _ in range(MIP_LEVELS - 1):
             self.mips.append(cv2.pyrDown(self.mips[-1]))
 
     def _build_backdrop(self, tile: Optional[np.ndarray]) -> None:
+        """The scene above the horizon, all 360 degrees of it: the drawn stadium, or a photo mirrored side by side."""
         hfov = 2 * math.degrees(math.atan(FRAME_WIDTH / 2 / self.p.focal_px))
         width = int(round(360 / hfov * FRAME_WIDTH))
         # each column's azimuth through the pinhole (as the floor's rays): the scene turns with the
@@ -148,6 +154,7 @@ class Camera:
         self.strip_width = width
 
     def _build_vignette(self) -> None:
+        """The factor on each pixel: darker corners, the race's brightness and the exposure."""
         yy, xx = np.mgrid[0:FRAME_HEIGHT, 0:FRAME_WIDTH].astype(np.float32)
         r2 = ((xx - FRAME_WIDTH / 2) / (FRAME_WIDTH / 2)) ** 2 + ((yy - FRAME_HEIGHT / 2) / (FRAME_HEIGHT / 2)) ** 2
         light = (1 - self.p.vignette * r2 / 2) * self.brightness * self.p.exposure   # darker corners, this race's light
@@ -179,7 +186,14 @@ class Camera:
         return cv2.warpAffine(frame, m[:2], (FRAME_WIDTH, FRAME_HEIGHT), borderMode=cv2.BORDER_REFLECT)
 
     def _level(self, state: CarState, t: float) -> np.ndarray:
-        """clean() of a camera that does not lean."""
+        """clean() of a camera that does not lean.
+
+            camera position = the rear axle, camera_to_rear_axle_cm ahead along the heading
+            each floor pixel's point (z ahead, x to the right) -> a pixel of the floor texture
+            for each blur level: the rows of that level are sampled from the halved picture of that level
+            lamp glare on: lighten the ink where a ceiling lamp mirrors in it
+            above the horizon: the scene's columns for the car's heading
+            blend a few rows under the horizon into the scene"""
         p = self.p
         fwd = np.array([math.cos(state.heading), math.sin(state.heading)])
         right = np.array([-fwd[1], fwd[0]])
@@ -249,7 +263,15 @@ class Camera:
         return self.pitch, self.roll
 
     def render(self, state: CarState, t: float = 0.0) -> np.ndarray:
-        """The camera picture with bounce, blur, light, vignette, noise and JPEG."""
+        """The camera picture with bounce, blur, light, vignette, noise and JPEG.
+
+            effects off: the clean picture
+            draw the level camera's picture
+            tilt it by the next step of the bounce and by the mount's lean
+            blur: mix in the frame before, more the faster the car
+            multiply by the light (vignette, brightness, exposure)
+            add one of the ready noise pictures
+            compress to JPEG and decode again"""
         p = self.p
         if not p.effects:
             return self.clean(state, t)

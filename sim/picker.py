@@ -6,6 +6,7 @@ The window (sim/picker_view.py) turns clicks and keys into calls on this object 
 draws what it holds, so all of it can be tested without a screen.
 
 Cards, in this order: the fixed tracks, one random card, the saved tracks (tracks/),
+a card for a track from a photo of a real board (sim/photo_import.py, open in `photo`),
 and a "+" card for loading a track file.
 """
 
@@ -18,7 +19,9 @@ from typing import List, Optional
 import numpy as np
 
 from sim import library
-from sim.library import TrackFileError
+from sim.library import MAX_TITLE, TrackFileError
+from sim.photo_import import PhotoImport
+from sim.photo_track import PhotoError
 from sim.track import load_track
 
 FIXED = (("Real mat", "real_mat"), ("Real mat 2", "real_mat2"), ("Real board", "real_board"),
@@ -26,12 +29,12 @@ FIXED = (("Real mat", "real_mat"), ("Real mat 2", "real_mat2"), ("Real board", "
          ("Oval", "oval"), ("Wide oval", "wide_oval"))
 RANDOM_KINDS = (("A0", "random"), ("Board", "board"), ("Long", "long"))
 COLUMNS = 4
-MAX_TITLE = 40
+PHOTO_TITLE = "Photo track"        # a new one's name until the user types another
 
 
 @dataclass
 class Card:
-    kind: str                       # "fixed", "random", "saved" or "add"
+    kind: str                       # "fixed", "random", "saved", "photo" or "add"
     title: str
     track_name: Optional[str]       # load_track name of a fixed card
     path: Optional[Path]            # file of a saved card
@@ -48,21 +51,24 @@ class TrackPicker:
         self.confirm_delete: Optional[int] = None
         self.message: Optional[str] = None
         self.chosen: Optional[str] = None
+        self.photo: Optional[PhotoImport] = None        # the photo that is being made into a track
         self.cards: List[Card] = []
         self.refresh()
 
     # --- the cards -------------------------------------------------------------------
 
     def refresh(self) -> None:
+        """Make the list of cards anew: the fixed tracks, Random, the saved ones, and the two ways to add one."""
         cards = [Card("fixed", title, name, None) for title, name in FIXED]
         cards.append(Card("random", "Random", None, None))
         cards += [Card("saved", s.title, None, s.path) for s in library.list_saved(self.folder)]
+        cards.append(Card("photo", "From a photo", None, None))
         cards.append(Card("add", "Load a track", None, None))
         self.cards = cards
         self.selected = max(0, min(self.selected, len(cards) - 1))
 
     def track_name(self, card: Card) -> Optional[str]:
-        """What load_track needs to build this card's track (None for the + card)."""
+        """What load_track needs to build this card's track (None for the cards that add one)."""
         if card.kind == "fixed":
             return card.track_name
         if card.kind == "random":
@@ -72,38 +78,47 @@ class TrackPicker:
         return None
 
     def select(self, i: int) -> None:
+        """Choose card i (the nearest one there is); an old message goes away."""
         self.selected = max(0, min(int(i), len(self.cards) - 1))
         self.message = None
 
     def move(self, dx: int, dy: int) -> None:
+        """Choose the card dx places to the right and dy rows down."""
         self.select(self.selected + dx + dy * COLUMNS)
 
     # --- the random card ---------------------------------------------------------------
 
     def _draw_seed(self) -> int:
+        """The number of another random track."""
         return int(self.rng.integers(1, 100000))
 
     def set_kind(self, i: int) -> None:
+        """Choose what the Random card draws: the i-th of RANDOM_KINDS."""
         self.random_kind = int(i) % len(RANDOM_KINDS)
 
     def new_random(self) -> None:
+        """Put another track on the Random card."""
         self.random_seed = self._draw_seed()
 
     # --- saving -------------------------------------------------------------------------
 
     def begin_save(self) -> None:
+        """Ask for a name for the random track (naming holds what is typed)."""
         self.naming = ""
         self.message = None
 
     def type(self, text: str) -> None:
+        """Add typed text to the name; what is longer than a card can show is cut."""
         if self.naming is not None:
             self.naming = (self.naming + text)[:MAX_TITLE]
 
     def backspace(self) -> None:
+        """Take the name's last letter away."""
         if self.naming:
             self.naming = self.naming[:-1]
 
     def confirm_save(self) -> None:
+        """Save the random track under the typed name and choose its card. Without a name it asks for one."""
         if self.naming is None:
             return
         title = self.naming.strip()
@@ -117,16 +132,20 @@ class TrackPicker:
         self.message = f"Saved: {title}"
 
     def cancel(self) -> None:
+        """Close the name box, the delete question or the photo, with nothing done."""
         self.naming = None
         self.confirm_delete = None
+        self.photo = None
 
     # --- deleting -------------------------------------------------------------------------
 
     def ask_delete(self, i: int) -> None:
+        """Ask whether card i may be deleted. Only saved tracks can be."""
         if 0 <= i < len(self.cards) and self.cards[i].kind == "saved":
             self.confirm_delete = i
 
     def confirm_delete_yes(self) -> None:
+        """Delete the track that was asked about: its file, and its picture when it has one."""
         if self.confirm_delete is None:
             return
         card = self.cards[self.confirm_delete]
@@ -138,6 +157,7 @@ class TrackPicker:
     # --- loading a file -------------------------------------------------------------------
 
     def add_file(self, path) -> None:
+        """Copy a track file into the saved tracks and choose its card; a file that is no track only says why."""
         try:
             new, warnings = library.import_file(path, self.folder)
         except TrackFileError as exc:
@@ -147,7 +167,40 @@ class TrackPicker:
         title = self.cards[self.selected].title
         self.message = f"Loaded: {title}" + (f" ({', '.join(warnings)})" if warnings else "")
 
+    # --- a track from a photo -------------------------------------------------------------
+
+    def open_photo(self, path) -> None:
+        """Start a track from this picture; a file that is no picture is a message."""
+        try:
+            self.photo = PhotoImport(path, self._free_title(PHOTO_TITLE))
+            self.message = None
+        except PhotoError as exc:
+            self.message = str(exc)
+
+    def _free_title(self, title: str) -> str:
+        """This title, with a number after it when a card has it already."""
+        taken, free, n = {c.title for c in self.cards}, title, 1
+        while free in taken:
+            n += 1
+            free = f"{title} {n}"
+        return free
+
+    def work(self) -> None:
+        """The slow part of the photo screen (finding the road), called once per frame."""
+        if self.photo is not None:
+            self.photo.work()
+
+    def add_photo(self) -> None:
+        """Save the photo's track and select its card; the photo stays open while something is missing."""
+        path = self.photo.save(self.folder)
+        if path is None:
+            return
+        self.photo = None
+        self._refresh_and_select(path)
+        self.message = f"Added: {self.cards[self.selected].title}"
+
     def _refresh_and_select(self, path: Path) -> None:
+        """Read the saved tracks again and choose the one with this file."""
         self.refresh()
         for i, c in enumerate(self.cards):
             if c.path == path:
@@ -156,7 +209,7 @@ class TrackPicker:
     # --- racing ---------------------------------------------------------------------------
 
     def race(self) -> None:
-        """Set `chosen` to the selected card's track (the + card does not race)."""
+        """Set `chosen` to the selected card's track (the cards that add one do not race)."""
         name = self.track_name(self.cards[self.selected])
         if name is not None:
             self.chosen = name

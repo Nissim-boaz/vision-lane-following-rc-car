@@ -143,6 +143,7 @@ def sheet_homography(corners: np.ndarray, sheet_cm: Tuple[float, float], flip: b
 
 
 def sample_frames(video: str, every_s: float) -> Iterator[Tuple[float, np.ndarray]]:
+    """(time s, frame) every every_s seconds of the video, from 0.5 s on; nothing when it cannot be read."""
     cap = cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS)
     if not cap.isOpened() or fps <= 0:
@@ -214,6 +215,7 @@ class Mat:
 
     def __init__(self, reference: np.ndarray, corners: np.ndarray, sheet_cm: Tuple[float, float],
                  flip: bool = False):
+        """Straighten the reference frame and keep the features found on its sheet, at their places on the mat."""
         H0 = sheet_homography(corners, sheet_cm, flip)
         self.size = (round(max(sheet_cm) * PPC), round(min(sheet_cm) * PPC))
         self.flat = cv2.warpPerspective(reference, H0, self.size)
@@ -263,6 +265,7 @@ class Track:
     rate: np.ndarray        # rad/s, + = to the right
 
     def shifted(self, seconds: float) -> "Track":
+        """The same path with every time moved by seconds."""
         return replace(self, t=self.t + seconds)
 
 
@@ -275,7 +278,14 @@ def correct_height(x: np.ndarray, y: np.ndarray, phone_x: np.ndarray, phone_y: n
 
 
 def make_track(obs: np.ndarray, car_height_cm: float = CAR_HEIGHT_CM) -> Track:
-    """The observations (rows of Mat.observe) corrected for height, without jumps, smoothed."""
+    """The observations (rows of Mat.observe) corrected for height, without jumps, smoothed.
+
+        keep the frames where the blob has the size of the car alone
+        move each point toward the point under the phone (the car stands above the mat)
+        twice: drop readings farther than JUMP_CM from the median of those near in time
+        on an even time grid: fit a parabola to the readings within SMOOTH_WINDOW_S
+            its value is the place, its slope the velocity (NaN with fewer than SMOOTH_MIN readings)
+        heading and turn rate from the velocity"""
     t, x, y, area, cx, cy, height = obs.T
     ok = np.isfinite(x) & (area > CAR_AREA_CM2[0]) & (area < CAR_AREA_CM2[1])
     if ok.sum() < SMOOTH_MIN:
@@ -380,6 +390,7 @@ def steady_speeds(track: Track, T: np.ndarray, wheel: np.ndarray, speed: np.ndar
     n = int(STEADY_S * RATE_HZ)
 
     def held(m: np.ndarray) -> np.ndarray:
+        """Where m is true for STEADY_S around."""
         return np.convolve(m.astype(float), np.ones(n) / n, "same") > 0.99
 
     straight = held(np.abs(w - 50) < 12) & np.isfinite(track.speed)
@@ -416,6 +427,7 @@ def draw_path(flat: np.ndarray, track: Track) -> np.ndarray:
 
 
 def write_results(out_dir: Path, stem: str, flat: np.ndarray, track: Track) -> Tuple[Path, Path]:
+    """Write the picture and the CSV of the path (only the times where the car was seen); returns their paths."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     png, table = out_dir / f"{stem}_path.png", out_dir / f"{stem}_path.csv"
@@ -430,12 +442,14 @@ def write_results(out_dir: Path, stem: str, flat: np.ndarray, track: Track) -> T
 
 
 def read_commands(path: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(times s, wheel, speed) of a recording's CSV."""
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     return tuple(np.array([float(r[k]) for r in rows]) for k in ("time", "wheel", "speed"))
 
 
 def print_tables(track: Track, T: np.ndarray, wheel: np.ndarray, speed: np.ndarray) -> None:
+    """Line the path up with the recording's commands, then print the full locks and the steady speeds."""
     found = time_offset(track, T, wheel)
     if found is None:
         print("the video and the recording could not be lined up (too little driving in common)")
@@ -458,6 +472,7 @@ def print_tables(track: Track, T: np.ndarray, wheel: np.ndarray, speed: np.ndarr
 # ---- the video ------------------------------------------------------------------------------
 
 def _follow_part(job) -> List[List[float]]:
+    """One process's share of the video: an observation (Mat.observe) of every step-th frame."""
     video, first, last, step, reference, corners, sheet_cm, flip = job
     cv2.setNumThreads(1)                                    # the processes are the parallelism
     mat = Mat(reference, corners, sheet_cm, flip)
@@ -476,6 +491,7 @@ def _follow_part(job) -> List[List[float]]:
 
 def follow_video(video: str, reference: np.ndarray, corners: np.ndarray, sheet_cm: Tuple[float, float],
                  flip: bool) -> np.ndarray:
+    """The observations of the whole video, sorted by time, read by several processes, each its own part."""
     cap = cv2.VideoCapture(video)
     n, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS)
     step = max(1, round(fps / RATE_HZ))
@@ -488,6 +504,7 @@ def follow_video(video: str, reference: np.ndarray, corners: np.ndarray, sheet_c
 
 
 def _sheet(text: str) -> Tuple[float, float]:
+    """The --sheet argument, WIDTHxHEIGHT in cm, as two numbers."""
     try:
         w, h = (float(v) for v in text.lower().split("x"))
     except ValueError:
@@ -496,6 +513,7 @@ def _sheet(text: str) -> Tuple[float, float]:
 
 
 def main(argv=None) -> int:
+    """The command line: straighten the mat, follow the car, write the path (2: no whole sheet, 3: car not found)."""
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     ap.add_argument("--video", required=True, help="the phone's video, taken from above")
     ap.add_argument("--commands", help="the drive's CSV (output/car_X.csv)")

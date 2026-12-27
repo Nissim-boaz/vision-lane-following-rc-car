@@ -80,7 +80,17 @@ def reader(name: str, transport: str = "tcp", decoder: str = "auto") -> Callable
 
 
 def measure(open_capture: Callable, url: str, seconds: float, label: str) -> Result:
-    """Flash the left half of a window for `seconds` and time the camera's frames."""
+    """Flash the left half of a window for `seconds` and time the camera's frames.
+
+        start reading the camera; no frame within 8 s: "no video"
+        until the time is up (or ESC, Q):
+            every FLASH_S switch the left half between white and black
+            show it, with the camera's picture in the upper right
+            for each new frame: note its time and the brightness of its middle
+            after the window showed a new color: note that time as the flash
+        frames per second from the frames' times
+        delays = latencies() of the flashes (the first is the starting black, not a flash)
+        a problem: no flash seen, or more frames than the camera sends (the reader repeats them)"""
     camera = CarCamera(url, open_capture=open_capture).start()
     if not camera.wait_first(8.0):
         camera.close()
@@ -129,6 +139,7 @@ def measure(open_capture: Callable, url: str, seconds: float, label: str) -> Res
 
 
 def line(r: Result) -> str:
+    """One reader's result as a line of text: median and range of the delay (ms), flashes, frames per second."""
     if not r.delays:
         return f"{r.label:22s}  {r.problem}"
     ms = np.array(r.delays) * 1000
@@ -145,6 +156,7 @@ def table(results: Sequence[Result]) -> str:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """The command line: measure one reader, or each of COMPARE in turn (1: no flash seen by any)."""
     ap = argparse.ArgumentParser(description="The car's video delay, from a flash on the screen.")
     ap.add_argument("--reader", choices=("ffmpeg", "gstreamer", "opencv"), default="ffmpeg")
     ap.add_argument("--transport", choices=("tcp", "udp"), default="tcp", help="RTSP transport (FFmpeg, GStreamer)")

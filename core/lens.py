@@ -40,6 +40,7 @@ class Lens:
         return Lens((int(w), int(h)), K, self.dist.copy(), self.rms_px)
 
     def _normalized(self, px: np.ndarray) -> np.ndarray:
+        """(N, 2) pixels as directions from the lens: from the centre, in focal lengths."""
         px = np.asarray(px, float).reshape(-1, 2)
         return np.stack([(px[:, 0] - self.K[0, 2]) / self.K[0, 0],
                          (px[:, 1] - self.K[1, 2]) / self.K[1, 1]], axis=1)
@@ -83,6 +84,7 @@ class Lens:
         return cv2.undistortPoints(px, self.K, self.dist, R=None, P=self.K, criteria=criteria).reshape(-1, 2)
 
     def _border(self) -> np.ndarray:
+        """(40, 2) points around the frame's border, 10 on each side."""
         w, h = self.size
         t = np.linspace(0.0, 1.0, 10, endpoint=False)
         return np.concatenate([np.stack([t * w, 0 * t], 1), np.stack([w + 0 * t, t * h], 1),
@@ -119,6 +121,7 @@ class Lens:
 
 
 def lens_to_dict(lens: Lens) -> dict:
+    """The lens as plain lists and numbers, for JSON."""
     return {"size": list(lens.size), "K": lens.K.tolist(), "dist": lens.dist.ravel().tolist(),
             "rms_px": lens.rms_px}
 
@@ -145,6 +148,7 @@ def lens_from_dict(data, where: str) -> Lens:
 
 
 def save_lens(lens: Lens, path: Union[str, Path] = LENS_PATH) -> None:
+    """Write the lens to a JSON file."""
     Path(path).write_text(json.dumps(lens_to_dict(lens), indent=2), encoding="utf-8")
 
 

@@ -82,8 +82,9 @@ def draw_center(frame: np.ndarray, result: DriveResult,
 
 def draw_on(out: np.ndarray, result: DriveResult, scale: Union[float, Tuple[float, float]] = 1.0) -> np.ndarray:
     """Draws on the picture itself: the road the driver believes in (when it gives one), the lane
-    center (yellow), the point the driver steers toward (a red dot in a white ring) and the
-    far point that shows a turn ahead (a blue dot). scale is the picture's size over the size of the
+    center (yellow), the point the driver steers toward (a red dot in a white ring), the
+    far point that shows a turn ahead (a blue dot) and an island's tip, which says that a U-turn
+    comes (a magenta ring). scale is the picture's size over the size of the
     frame the driver saw, one number or (x, y) (the window scales the camera up first,
     then draws sharp lines)."""
     h = out.shape[0]
@@ -131,8 +132,9 @@ def draw_debug(result: DriveResult) -> np.ndarray:
     out = result.bev.copy()
     if result.road_bev is not None:
         draw_road(out, result.road_bev)
-    if len(result.lane.center_bev) >= 2:
-        pts = np.round(result.lane.center_bev).astype(np.int32).reshape(-1, 1, 2)
+    center = result.lane.center_bev if result.road_bev is None else result.road_bev.center
+    if len(center) >= 2:
+        pts = np.round(center).astype(np.int32).reshape(-1, 1, 2)
         cv2.polylines(out, [pts], False, YELLOW, 2, cv2.LINE_AA)
     cv2.putText(out, state_text(result), (5, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, GREEN, 1, cv2.LINE_AA)
     return out

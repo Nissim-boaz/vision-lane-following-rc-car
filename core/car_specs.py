@@ -18,6 +18,17 @@ CAMERA_HEIGHT_CM = 3.0          # floor to the center of the lens (ruler), with 
 LENS_CAMERA_HEIGHT_CM = 3.1     # ... with the measured lens (core/camera_lens.json): a ruler lying
                                 # ahead on the floor (output/calibration), corrected by the lens, 3.11 cm;
                                 # a photo of the car beside a standing ruler, 3.1-3.15 cm (2026-12-16)
+# The camera's angle on the car, the same in every drive: key C, one look at a road, measures it worse than
+# these constants do. 21 drives of 2026-12-24/25 were laid on the traced boards (sim/place.py) along their whole
+# way: the horizon was at row 192.2 +- 0.7, and the camera looked 0.7 +- 0.8 deg to the left of where the car drove
+# (two halves of one drive differ by more: the camera stayed as it was). C had given 193.6 +- 1.8 and 0.4 +- 1.2 deg
+# to the right, 2.0 rows and 1.7 deg off (rms), up to 4.5 and 3.9: it measures how the car was put on the road.
+# Six drives of 2026-12-22/23: row 194.0 +- 1.0, 0.1 +- 0.4 deg to the left. So it stays so from day to day, too.
+CAMERA_HORIZON_ROW = 192.5      # the horizon in the 640x360 picture: the median of what key C gave on 52 drives
+                                # (2026-12-16 to 24; 187-196, on one board with a narrowing road up to 201). One look is
+                                # off, their median is not: 0.3 rows from the whole drives above
+CAMERA_YAW_DEG = -0.7           # + = to the right of the car: the way the lines pass while it drives straight
+                                # (18 of those drives)
 CAMERA_ROLL_DEG = 1.3           # the camera leans to the left in its housing. In its picture the room's
                                 # upright edges (doors, cupboards, table legs) lean to the right: 1.3 deg, the
                                 # median of 59 drives (2026-12-16 to 24; nearly all within 0.7-2.0). Laid on the
@@ -61,8 +72,8 @@ VIDEO_FPS = 20.0                # live stream, 1280x720 (manual)
 CAMERA_DELAY_S = 0.105
 
 # Speed command % -> cm/s at full throttle 0xFF (core/controls.py: SPEED_MAX_BYTE), measured
-# 2026-12-18/20 on a floor of 45 cm tiles, at a speed locked from a standing start (Manual: the
-# digit keys, then W), straight runs with the wheel at 50:
+# 2026-12-18/20 on a floor of 45 cm tiles, at one speed held from a standing start (steered by
+# hand), straight runs with the wheel at 50:
 # - tools/tile_odometry.py on the car's own video: the time between grout lines passing a mark
 #   ahead, 45 cm a passing (output/car_20261218_* and car_20261220_*);
 # - a phone video from the side, held still (from 40 %): the car followed frame by frame and
@@ -84,9 +95,20 @@ SPEED_TABLE = ((0.0, 0.0), (2.0, 1.5), (4.0, 2.5), (6.0, 6.0), (7.0, 7.0), (8.0,
 # straightened mat (100 x 70 cm) and the car's speed fitted to the drive's commands (median miss
 # 0.24 cm/s): 0.82 of the table on the evening of 12-22 and 0.66 on 12-23, at 5-7 %. At full lock
 # (6.05 %) it kept 0.62 of its straight speed to the right (2.4-3.0 cm/s, 12-15 deg/s) and 0.69 to
-# the left (2.6-3.3 cm/s, 9-16 deg/s). Faster commands were not measured on the mat.
+# the left (2.6-3.3 cm/s, 9-16 deg/s).
 MAT_SPEED_SHARE = 0.75
-MAT_FULL_LOCK_SHARE = (0.62, 0.69)      # to the right, to the left
+MAT_FULL_LOCK_SHARE = (0.62, 0.69)      # to the right, to the left; up to MAT_SLOW_PCT
+MAT_SLOW_PCT = 7.06
+# Above 7 % the motor breaks free, and on the mat not evenly: later at full lock than straight on, to the right
+# (the tighter circle) last. Measured in Manual on 2026-12-24, the camera's yaw without the first second:
+# - 8 % (the car gets the same throttle byte for 8.0-8.8 %, so it stands at their middle; and so does 10 %), full
+#   circles (car_20261224_220302, _220408): right 22 and 26 deg/s (252 and 336 deg turned), left 33 deg/s
+#   (720 deg): 4.9 and 9.4 cm/s. Uneven: 13-52 deg/s over 2 s to the right, 11-48 to the left. (Straight on it was
+#   not measured; the tiles' 0.75 is taken.)
+# - 10 % (car_20261224_225015): right 62 deg/s (709 deg turned), left 52 and 60 deg/s (129 and 430 deg), on the same
+#   circles (the phone's video): 12.8 and 17.1 cm/s; straight on 22 cm/s, by the phone and by the dashes.
+MAT_SPEED_SHARES = ((8.4, MAT_SPEED_SHARE), (10.08, 1.05))  # %, share of SPEED_TABLE (a straight line between them)
+MAT_LOCK_TABLE = ((8.4, (4.9, 9.4)), (10.08, (12.8, 17.1)))  # %, cm/s at full lock to the right and to the left
 # Its full-lock circles on the mat are 6 % wider than on the tiles (19 locks of the same drives, the
 # camera's yaw rate and the phone's speed: 11.9 cm to the right and 16.4 cm to the left at the car's
 # middle, 11.8 and 16.3 cm at the rear axle).
@@ -103,7 +125,7 @@ def speed_cm_s(pct: float, surface: str = "tiles") -> float:
     size = min(abs(float(pct)), 100.0)
     v = float(np.interp(size, [p for p, _ in SPEED_TABLE], [s for _, s in SPEED_TABLE]))
     if surface == "mat":
-        v *= MAT_SPEED_SHARE
+        v *= float(np.interp(size, [p for p, _ in MAT_SPEED_SHARES], [share for _, share in MAT_SPEED_SHARES]))
     return -v if pct < 0 else v
 
 
@@ -117,6 +139,16 @@ def steer_deg(wheel: float, max_right: float = MAX_STEER_DEG, max_left: float = 
     return share * (max_right if share > 0 else max_left)
 
 
+def _mat_lock_cm_s(pct: float, side: int) -> float:
+    """The speed on the mat at full lock to the right (side 0) or to the left (1): MAT_FULL_LOCK_SHARE of the
+    straight speed up to MAT_SLOW_PCT, from there MAT_LOCK_TABLE, and above it the share it ends with."""
+    top = MAT_LOCK_TABLE[-1][0]
+    slow = speed_cm_s(min(pct, MAT_SLOW_PCT), "mat") * MAT_FULL_LOCK_SHARE[side]
+    points = [(MAT_SLOW_PCT, slow)] + [(p, speeds[side]) for p, speeds in MAT_LOCK_TABLE]
+    v = float(np.interp(pct, [p for p, _ in points], [s for _, s in points]))
+    return v * speed_cm_s(max(pct, top), "mat") / speed_cm_s(top, "mat")
+
+
 def turn_speed_cm_s(pct: float, steer: float, max_right: float = MAX_STEER_DEG,
                     max_left: float = MAX_STEER_LEFT_DEG, surface: str = "tiles") -> float:
     """The car's speed for a speed command with the front wheels at steer degrees (+ right).
@@ -124,13 +156,13 @@ def turn_speed_cm_s(pct: float, steer: float, max_right: float = MAX_STEER_DEG,
     clamped to those ends) times the rear axle's radius on that side, as a share of the
     straight speed (never above 1); between straight and full lock the share goes along a
     straight line with the share of the lock. On the mat the share at full lock was measured
-    itself (MAT_FULL_LOCK_SHARE)."""
+    itself (_mat_lock_cm_s)."""
     v = speed_cm_s(pct, surface)
     lock = max_right if steer > 0 else max_left
     if steer == 0 or v == 0 or lock <= 0:
         return v
     if surface == "mat":
-        full = MAT_FULL_LOCK_SHARE[0 if steer > 0 else 1]
+        full = _mat_lock_cm_s(abs(float(pct)), 0 if steer > 0 else 1) / abs(v)
     else:
         at = min(max(abs(float(pct)), FULL_LOCK_RATE_DEG_S[0][0]), FULL_LOCK_RATE_DEG_S[-1][0])
         rate = math.radians(float(np.interp(at, [p for p, _ in FULL_LOCK_RATE_DEG_S],

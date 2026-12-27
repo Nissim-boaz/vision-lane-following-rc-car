@@ -98,6 +98,13 @@ def test_a_mount_beyond_3_degrees_is_refused():
     assert r.mount == Mount()
 
 
+@pytest.mark.parametrize("yaw", [9.0, -9.0])
+def test_a_camera_turned_far_to_the_side_is_refused(yaw):
+    r = measure([road_frame(Mount(yaw_deg=yaw))] * 20)
+    assert not r.ok and "side" in r.reason
+    assert r.mount == Mount()
+
+
 def test_a_moving_vanishing_point_is_refused():
     frames = [road_frame(Mount(horizon_row=h)) for h in (199.0, 207.0)] * 10
     r = measure(frames)
@@ -131,7 +138,6 @@ def test_lines_are_told_apart_by_place_not_by_label():
 def test_a_road_too_wide_is_refused_whatever_the_labels():
     r = measure([road_frame(Mount(horizon_row=203.0), width_cm=20.0)] * 20, all_dashes=True)
     assert not r.ok and "wide" in r.reason
-
 
 
 def test_points_off_a_line_are_left_out_of_it():
