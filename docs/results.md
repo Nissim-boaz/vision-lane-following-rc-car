@@ -62,7 +62,9 @@ The laps were timed from the recordings. The distances to the line were measured
 | step 14 | `real_mat` | 15.5 s | 14.9 s |
 | step 14 | `real_mat2` | 12.0 s | 10.8 s |
 
-The simulator orders the versions correctly, but the car's laps spread more: slopes, slow places of the mat and the battery are missing in it.
+The simulator's best laps are up to 3 s slower than the car's. It shows a large step forward, but not which of two neighboring steps is
+faster on the car: there the laps with one and the same file differ by up to 2.5 s (step 12), because slopes, slow places of the mat and
+the battery are missing in the simulator.
 
 ## On boards it has never seen
 
@@ -78,11 +80,14 @@ The faults are not spread evenly. Step 13 never left the road on 32 of these boa
 
 ## Tests
 
-2088 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
+2092 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
 
 ## What is open
 
-- On the second white board (`real_board2`) the fast settings leave the road in the simulator. The slow ones (`classic_circle`)
-  lap it in about 87 s, with a wheel over the line in places.
+- No settings drive the second white board (`real_board2`) reliably. In the simulator the fast ones leave its road, and so do the slow
+  ones (`classic_circle`). With those the real car drove three laps in a row there, 77-86 s each, and left the road in the
+  fourth (2026-12-24).
+- The settings in use are for dark lines on a light board. On the simulated dark mat (`dark_mat`: white lines, a road of 32 cm) they
+  leave the road in the first lap. The real car has never driven such a mat.
 - In little light the car can lose the road in a U-turn. It needs a room that is lit normally.
 - A bulge in the mat still costs about 1 s a lap.

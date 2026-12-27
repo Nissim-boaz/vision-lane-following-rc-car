@@ -769,17 +769,17 @@ git commit -m "feat: drive.py runner writing overlay video and CSV"
 - Modify: `README.md` (results table)
 
 **Interfaces:**
-- Consumes: everything above. Reference videos from `C:\Users\Bnaya\Downloads\` (never copied into the repo).
+- Consumes: everything above. Reference videos from `<videos>\` (never copied into the repo).
 
 - [ ] **Step 1: Estimate the calibrations by eye.** On a straight stretch of each camera's video, pick 4 points on the road that form a rectangle on the floor (e.g. points on the two edges at two distances), size the rectangle relative to an A4 sheet from the car's apparent size, and write them as `Calibration` values for `"dark_mat"` (from `2026110811243200.mp4`, ~t = 0 s) and `"white_board"` (from `4.mp4`, ~t = 0 s). Check by running `--debug` and confirming the edges look parallel in the debug video on that stretch.
 
 - [ ] **Step 2: Run the reference videos**
 
 Run (one per video):
-`python drive.py --video C:\Users\Bnaya\Downloads\2026110811243200.mp4 --camera dark_mat --debug`
-`python drive.py --video C:\Users\Bnaya\Downloads\2026110811251900.mp4 --camera dark_mat`
-`python drive.py --video C:\Users\Bnaya\Downloads\2026110811270800.mp4 --camera dark_mat`
-`python drive.py --video C:\Users\Bnaya\Downloads\4.mp4 --camera white_board --debug`
+`python drive.py --video <videos>\2026110811243200.mp4 --camera dark_mat --debug`
+`python drive.py --video <videos>\2026110811251900.mp4 --camera dark_mat`
+`python drive.py --video <videos>\2026110811270800.mp4 --camera dark_mat`
+`python drive.py --video <videos>\4.mp4 --camera white_board --debug`
 Expected: each finishes with exit code 0 and a processing rate ≥ 25 fps; the overlay videos show the yellow line on our own road in straights and most turns.
 
 - [ ] **Step 3: Tune defaults** that are clearly off (threshold, dash limits, look-ahead) by watching the overlay/debug videos; re-run Step 2. Keep `python -m pytest -q` green after each change.

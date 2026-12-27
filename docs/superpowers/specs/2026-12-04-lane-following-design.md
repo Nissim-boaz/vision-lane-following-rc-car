@@ -50,7 +50,7 @@ on where frames come from.
 
 ## Constraints and what the reference videos show
 
-Reference videos (in the user's Downloads, not in git; `*.mp4` is git-ignored):
+Reference videos (not in git; `*.mp4` is git-ignored):
 
 | File | View | Track | Notes |
 |---|---|---|---|

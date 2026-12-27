@@ -6,7 +6,7 @@
 - [The real car](#the-real-car)
 - [Settings files](#settings-files)
 
-Install once, with Python 3: `pip install -r requirements.txt`.
+Install once, with Python 3 (tested with 3.13): `pip install -r requirements.txt`.
 
 ## The simulator
 
