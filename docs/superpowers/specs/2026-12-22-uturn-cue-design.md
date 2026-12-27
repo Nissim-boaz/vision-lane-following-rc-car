@@ -49,7 +49,7 @@ car, both of its halves run forward.
    - ordered along the line from its end nearer the car (as the edge tangents are), the
      directions at its two ends are each consistent and are opposite, turned back by at least
      135 degrees;
-   - its farthest point lies at least 1.5 cm beyond both ends, so the U opens toward the car;
+   - its farthest point lies at least 0.5 cm beyond both ends, so the U opens toward the car;
    - its two legs lie at most a road width apart, measured across them. A wider U is the outer
      edge of the whole U-turn, not an island;
    - its point nearest the guide lies 0.2-0.7 road widths from it. A drawing beyond the outer line,

@@ -10,9 +10,10 @@ from sim import broadcast, library                                  # noqa: E402
 from sim.broadcast import KEYS, run_app                             # noqa: E402
 from sim.params import SimParams                                    # noqa: E402
 from sim.picker import FIXED, TrackPicker                           # noqa: E402
-from sim.picker_view import PickerLayout, _display, render_picker, thumbnail   # noqa: E402
+from sim.picker_view import PickerLayout, render_picker, thumbnail  # noqa: E402
 from sim.session import MENU_ITEMS, Action, Session                 # noqa: E402
 from sim.track import load_track                                    # noqa: E402
+from sim.widgets import display                                     # noqa: E402
 
 FAST = SimParams(effects=False, race_seconds=3.0)
 SIZE = (1280, 720)
@@ -135,8 +136,8 @@ def test_scroll_keeps_the_selected_card_in_view(tmp_path):
 
 
 def test_hebrew_title_is_drawn_reversed():
-    assert _display("שלום") == "םולש"
-    assert _display("Oval") == "Oval"
+    assert display("שלום") == "םולש"
+    assert display("Oval") == "Oval"
 
 
 def test_a_track_that_cannot_start_stays_on_the_screen_with_a_message(tmp_path, monkeypatch):
@@ -167,12 +168,12 @@ def test_two_tracks_with_the_same_name_and_size_get_their_own_pictures():
 
 
 def test_mixed_hebrew_and_english_and_numbers_read_correctly():
-    assert _display("Saved: המסלול שלי") == "Saved: ילש לולסמה"
-    assert _display("מסלול 12") == "12 לולסמ"
-    assert _display("Track מסלול") == "Track לולסמ"
-    assert _display("שלום, עולם") == "םלוע ,םולש"
-    assert _display("לוח Pink board") == "Pink board חול"
-    assert _display("בְּת") == "תבְּ"                 # a vowel mark stays with its letter
+    assert display("Saved: המסלול שלי") == "Saved: ילש לולסמה"
+    assert display("מסלול 12") == "12 לולסמ"
+    assert display("Track מסלול") == "Track לולסמ"
+    assert display("שלום, עולם") == "םלוע ,םולש"
+    assert display("לוח Pink board") == "Pink board חול"
+    assert display("בְּת") == "תבְּ"                 # a vowel mark stays with its letter
 
 
 def pixels(screen):

@@ -33,10 +33,14 @@ class SimParams:
                                         # speed table (car_specs.speed_cm_s) and the camera's motion blur
     speed_model: str = "measured"       # "measured" (core.car_specs.speed_cm_s) or "linear": the old straight
                                         # line, speed % of max_speed_cm_s (see old_speed_params)
+    throttle_offset_pct: float = 0.0    # the battery: the motor turns as if it got this much more throttle. The real car,
+                                        # on the mat (2026-12-24): about 0 at the end of a long drive, 1 to 2 with a full one
     speed_delay_s: float = 0.5          # the speed part of a command reaches the motor this late (the steering does not wait)
     speed_tau_up_s: float = 0.8         # time constant when speeding up
     speed_tau_down_s: float = 0.4       # ... and when slowing down
     speed_noise: float = 0.03           # random part of the speed (fraction)
+    throttle_bytes: bool = False        # the motor gets a whole throttle byte, as the car's does: 0.84 % a step
+    steer_bytes: bool = False           # the steering too, and does not hear those around 0x80 (controls.STEERING_ANSWER)
     car_length_cm: float = car_specs.CAR_LENGTH_CM
     car_width_cm: float = car_specs.CAR_WIDTH_CM
     reverse_max_pct: float = 30.0       # fastest reverse command (manual, or the driver backing up), %
@@ -113,16 +117,21 @@ def old_speed_params(**changes) -> SimParams:
 
 def real_car_params(**changes) -> SimParams:
     """The car as it drives on the real mat: seen through its measured lens, at the height measured
-    with it, by a camera that leans as the car's does, at the frame rate its driver really gets (0.07 s
-    from frame to frame, the median of twelve drives of 2026-12-22/23). With the delays of two frames
-    and one, the driver sees half the turn rate about 0.26 s after a full-lock command; on the car it
-    was 0.25 s, and all of it after 0.4 s (56 locks). The car's speeds on the mat come with the track:
-    Track.surface.
+    with it, by a camera that leans as the car's does, at the frame rate its driver really gets: 24 a
+    second, the median of 40 drives of 2026-12-24/25 (20 to 25; in twelve drives of 2026-12-22/23 it was
+    15). With the delays of two frames and one, and wheels that swing from the middle to a full lock in 0.07-0.09 s,
+    the driver sees half the turn rate 0.16 s after the picture it gave a full-lock command on, as on the
+    car (73 locks in four drives of 2026-12-25; 0.25 s at 15 frames a second). The motor hears a new
+    throttle 0.24 s after that picture, and then its time constant is 0.45 s for more and 0.3 s for less
+    (three filmed drives of 2026-12-24/25). At 15 frames a second and with the slower motor of
+    2026-12-13 the car left real_board with the fast settings, which the real one does not. The car's
+    speeds on the mat come with the track: Track.surface.
     The mat and its floor have the colours its camera sees (sim/draw.py: MAT_RANGE, stone_tiles), and
-    the lines are as dark as in five of those drives: 0.22-0.33 of the road's light near the car and
+    the lines are as dark as in five drives of 2026-12-22/23: 0.22-0.33 of the road's light near the car and
     0.30-0.46 far ahead (0.28 and 0.30 here; 0.12 and 0.15 without the shine)."""
-    real = dict(lens=True, cam_height_cm=car_specs.LENS_CAMERA_HEIGHT_CM, cam_roll_deg=car_specs.CAMERA_ROLL_DEG, fps=15.0,
-                video_delay_frames=2, command_delay_frames=1, ink_shine=0.18)
+    real = dict(lens=True, cam_height_cm=car_specs.LENS_CAMERA_HEIGHT_CM, cam_roll_deg=car_specs.CAMERA_ROLL_DEG, fps=24.0,
+                video_delay_frames=2, command_delay_frames=1, steer_rate_deg_s=200.0, speed_delay_s=0.115,
+                speed_tau_up_s=0.45, speed_tau_down_s=0.3, ink_shine=0.18, throttle_bytes=True, steer_bytes=True)
     real.update(changes)
     return SimParams(**real)
 
@@ -150,7 +159,7 @@ _MAY_BE_ZERO = {
     "brightness_jitter", "vignette", "noise_std", "video_delay_frames", "command_delay_frames",
     "speed_delay_s", "lamp_glare", "lamp_rough_deg", "ink_shine",
 }
-_MAY_BE_NEGATIVE = {"cam_yaw_deg", "cam_roll_deg", "lamp_heading_deg"}
+_MAY_BE_NEGATIVE = {"cam_yaw_deg", "cam_roll_deg", "lamp_heading_deg", "throttle_offset_pct"}
 
 
 def load_sim_params(path: Optional[Union[str, Path]], base: Optional[SimParams] = None) -> SimParams:

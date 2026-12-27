@@ -26,6 +26,7 @@ STEP_FRAC = 0.10        # a refinement move: this share of the range
 
 class SearchSpace:
     def __init__(self, ranges: Dict[str, Tuple[float, float]]):
+        """Keeps the ranges, and notes which parameters are whole numbers by the type of their default."""
         self.ranges = ranges
         self.names: List[str] = list(ranges)
         defaults = Params()
@@ -33,6 +34,7 @@ class SearchSpace:
 
     @classmethod
     def load(cls, path: Union[str, Path]) -> "SearchSpace":
+        """Read a search-space file; ValueError for an unknown name or a bad range."""
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not data:
             raise ValueError("the search space must be a JSON object {name: [low, high]}")
@@ -54,12 +56,15 @@ class SearchSpace:
         return cls(ranges)
 
     def sample(self, rng: np.random.Generator) -> Dict[str, float]:
+        """A random value in each range."""
         return {n: float(rng.uniform(*self.ranges[n])) for n in self.names}
 
     def clip(self, values: Dict[str, float]) -> Dict[str, float]:
+        """The values limited to their ranges."""
         return {n: float(min(max(v, self.ranges[n][0]), self.ranges[n][1])) for n, v in values.items()}
 
     def step(self, name: str) -> float:
+        """How far a refinement move changes this parameter at first: STEP_FRAC of its range."""
         low, high = self.ranges[name]
         return STEP_FRAC * (high - low)
 
@@ -95,13 +100,22 @@ BATCH = 4               # random candidates scored together (their races run in 
 def search(space: SearchSpace, evaluate: Evaluate, budget: int, rng: np.random.Generator,
            base_values: Dict[str, float], progress: Optional[Callable[[int, float], None]] = None
            ) -> List[Tuple[float, Dict[str, float]]]:
-    """All candidates tried, with their scores, in order: the defaults first, random ones
-    until 3/4 of the budget, then a refinement around the best (each parameter moved up
-    and down by a step; a move is kept when it helps; the steps halve after a round that
-    brought nothing)."""
+    """All candidates tried, with their scores, in order: the starting values (base_values) first, random ones until
+    3/4 of the budget, then a refinement around the best.
+
+        score the starting values
+        score random candidates, BATCH at a time, until 3/4 of the budget is used
+        best = the best so far; a step for each parameter
+        while budget is left:
+            for each parameter:
+                score best with it one step up and one step down (clipped into its range)
+                take over a move that scores higher than the best
+            nothing left to try: stop
+            a whole round brought nothing: halve all the steps"""
     results: List[Tuple[float, Dict[str, float]]] = []
 
     def run(batch):
+        """Score a batch (cut to the budget left), keep the results and report the progress."""
         batch = batch[:budget - len(results)]
         for score, values in zip(evaluate(batch), batch):
             results.append((float(score), values))
@@ -138,6 +152,7 @@ CRASH_SCORE = -10.0      # a candidate that breaks the driver: below any real ra
 
 
 def _race(task) -> float:
+    """One race's score for a process pool; CRASH_SCORE when the candidate breaks the driver."""
     params, scenario, seconds = task
     try:
         return run_scenario(params, scenario, seconds).score
@@ -153,6 +168,7 @@ def parallel_evaluator(scenarios: List[Scenario], base: Params, space: SearchSpa
     pool = ProcessPoolExecutor(workers) if workers > 1 else None
 
     def evaluate(batch: List[Dict[str, float]]) -> List[float]:
+        """Each candidate's mean score over the scenarios, in the batch's order."""
         tasks = [(space.apply(base, values), s, race_seconds) for values in batch for s in scenarios]
         scores = list(pool.map(_race, tasks)) if pool is not None else [_race(t) for t in tasks]
         n = len(scenarios)

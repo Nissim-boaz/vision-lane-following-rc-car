@@ -1,6 +1,6 @@
 """
 Where the car went and how fast, from a recording on a tiled floor: the grout lines between
-the tiles are a square grid (TILE_CM apart). In the bird's-eye view (in cm) the nearest line
+the tiles are a square grid (TILE_CM apart). In the bird's-eye view (in cm) the clearest line
 of each family gives the car's place across that family, modulo one tile, and the lines'
 angle gives its heading. Followed from frame to frame (the car moves far less than half a
 tile between frames, even at full speed), they give the car's place on the floor relative to
@@ -49,11 +49,12 @@ SETTLE_S = 1.0              # the car reaches a new command's speed about this l
 class Grid:
     """The grid seen in one frame, in the car's frame (cm, lateral + right, forward)."""
     heading: float                  # rad, + = the car turned right of the grid's forward axis
-    along: Optional[float]          # signed distance to the nearest line along the car's way...
-    across: Optional[float]         # ...and to the nearest line across it (None: not seen)
+    along: Optional[float]          # signed distance to the clearest line along the car's way...
+    across: Optional[float]         # ...and to the clearest line across it (None: not seen)
 
 
 def _px_to_cm(x: np.ndarray, y: np.ndarray, shape: Tuple[int, int], ppc: float, near_cm: float):
+    """Bird's-eye pixels -> cm in the car's frame (lateral + right, forward)."""
     h, w = shape
     return (x - w / 2) / ppc, near_cm + (h - y) / ppc
 
@@ -104,6 +105,7 @@ class Unwrap:
     tile nearest to where the last speed says the car is now."""
 
     def __init__(self, tile: float = TILE_CM):
+        """Nothing read yet: no place, speed 0."""
         self.tile = tile
         self.value: Optional[float] = None
         self.t: Optional[float] = None
@@ -111,6 +113,12 @@ class Unwrap:
         self._steps: List[float] = []
 
     def update(self, t: float, reading: float) -> float:
+        """The place at time t (s), in cm over all the tiles driven, from a reading known only modulo one tile.
+
+            first reading: take it as it is
+            predicted = the last place + the speed * the time since
+            add to the reading the whole number of tiles that brings it nearest to predicted
+            speed = the median of the last SPEED_FROM steps, each clipped to MAX_SPEED_CM_S"""
         if self.value is None:
             self.value, self.t = reading, t
             return reading
@@ -134,11 +142,19 @@ class Pose:
 
 def follow(times: Sequence[float], grids: Sequence[Optional[Grid]], tile: float = TILE_CM,
            commands: Optional[Sequence[float]] = None, settle_s: float = SETTLE_S) -> List[Pose]:
-    """The car's place on the floor in every frame, relative to where it was first seen.
-    The car's place across a family is minus the distance to its line. With commands, a car
-    told to stop settle_s ago stands still, so a gap in the readings carries no speed over
-    (2026-12-18, car_20261218_140102: lines across the way were seen in 14 % of the frames,
-    and the last speed carried through the stop put the car two tiles on)."""
+    """The car's place on the floor in every frame, relative to where it was first seen (the place across a family is
+    minus the distance to its line).
+
+    With commands, a car told to stop settle_s ago stands still, so a gap in the readings carries no speed over
+    (2026-12-18, car_20261218_140102: lines across the way were seen in 14 % of the frames, and the last speed
+    carried through the stop put the car two tiles on).
+
+        for each frame:
+            commanded to stop for settle_s: forget the carried speed
+            no grid seen: an empty pose
+            line along the way seen: unwrap x from it, subtract the first x
+            line across the way seen: unwrap y from it, subtract the first y
+            heading = the grid's"""
     ux, uy = Unwrap(tile), Unwrap(tile)
     x0 = y0 = None
     out = []
@@ -205,11 +221,20 @@ UNSEEN_TOLERANCE = 0.4      # tiles: how far a span's time may be from its count
 
 def crossings(times: Sequence[float], grids: Sequence[Optional[Grid]], at_cm: float = CROSS_AT_CM
               ) -> List[float]:
-    """The times lines across the way pass at_cm ahead of the camera, between two readings
-    at most MAX_GAP_S apart. Each passing is one tile driven. The distance a line is seen at
-    is off as much as the camera's angle is (no C on a bare floor), but it is off the same
-    way for every line, so the time between two passings is not: 2026-12-18, car_20261218_155112
-    at 8 % read 25-27 cm/s from the lines' movement in view, the phone video about 20."""
+    """The times (s) lines across the way pass at_cm ahead of the camera, between two readings at most MAX_GAP_S
+    apart; NaN marks a passing that was not timed. Each passing is one tile driven.
+
+    The distance a line is seen at is off as much as the camera's angle is (no C on a bare floor), but it is off
+    the same way for every line, so the time between two passings is not: 2026-12-18, car_20261218_155112 at 8 %
+    read 25-27 cm/s from the lines' movement in view, the phone video about 20.
+
+        armed = the line being watched is still beyond at_cm
+        for each frame that sees a line across:
+            it is NEW_LINE_CM farther than the last reading (1 cm after a gap), or the first one: a new line
+                the old one was still armed, or the new one is already past the mark: add NaN
+                arm if the new one is beyond the mark
+            else, armed and now at or past the mark:
+                add the time it crossed, between the two readings (NaN after a gap); disarm"""
     out: List[float] = []
     last, armed = None, False
     for t, g in zip(times, grids):
@@ -231,13 +256,21 @@ def crossings(times: Sequence[float], grids: Sequence[Optional[Grid]], at_cm: fl
 
 def speed_by_crossings(cross: Sequence[float], times: Sequence[float], commands: Sequence[float],
                        tile: float = TILE_CM, settle_s: float = SETTLE_S) -> Dict[int, Tuple[float, int]]:
-    """(cm/s, tiles timed) per speed command: one tile between two passings in a row, both
-    under the same command and settle_s or more after it was given. A span with passings
-    unseen between counts as that many tiles more, when its time agrees."""
+    """(cm/s, tiles timed) per speed command: one tile between two passings in a row, both under the same command
+    (not 0) and settle_s or more after it was given.
+
+        spans = the time between each two timed passings that fit that rule, with the passings unseen between
+        one-tile time of a command = the median of its spans with none unseen
+        for each span:
+            none unseen: one tile
+            some unseen: as many tiles more, only if the command has a one-tile time, the count is at most
+            MAX_UNSEEN_TILES and the span's time agrees within UNSEEN_TOLERANCE
+        speed = tiles * tile / time"""
     times = np.asarray(times, float)
     starts = [times[0]] + [times[i] for i in range(1, len(times)) if commands[i] != commands[i - 1]]
 
     def command_at(t: float) -> Tuple[float, float]:
+        """(the command at time t, when that command was first given)."""
         i = max(0, int(np.searchsorted(times, t, side="right")) - 1)
         start = max(s for s in starts if s <= times[i])
         return commands[i], start
@@ -269,6 +302,7 @@ def speed_by_crossings(cross: Sequence[float], times: Sequence[float], commands:
 
 
 def read_grids(video: str, n: int, birdseye) -> List[Optional[Grid]]:
+    """The grid seen in each of the video's first n frames (None where no line was seen)."""
     cap = cv2.VideoCapture(video)
     out = []
     for _ in range(n):
@@ -282,6 +316,7 @@ def read_grids(video: str, n: int, birdseye) -> List[Optional[Grid]]:
 
 
 def main(argv=None) -> int:
+    """The command line: follow the grout lines of a recording and print the speed per command, two ways."""
     from driver.birdseye import BirdsEye
     from driver.params import Params
     from tools.speed_from_video import calibration_for

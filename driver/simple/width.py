@@ -20,12 +20,13 @@ import numpy as np
 from driver.simple.params import SimpleParams
 from driver.simple.points import LEFT, RIGHT, Points
 
-STEP_CM = 0.5
-MIN_POINTS = 4
+STEP_CM = 0.5           # the two edges are compared at places so far apart
+MIN_POINTS = 4          # fewer points than this are no edge
 
 
 def _edge_fit(points: Points, kind: int, sp: SimpleParams):
-    """(coeffs of lateral = f(forward), forward min, forward max), or None."""
+    """This frame's left or right edge (kind) as a curve: (coeffs of lateral = f(forward), forward min,
+    forward max), in cm. None with too few points of it, or when it is so short that it may be a dash."""
     xy = points.xy[points.kind == kind]
     if len(xy) < MIN_POINTS:
         return None
@@ -52,11 +53,15 @@ def measure_width(points: Points, sp: SimpleParams) -> Optional[float]:
 
 
 class RoadWidth:
+    """The road's width kept between frames (value, cm): the one assumed at the start until both edges were
+    seen."""
+
     def __init__(self, sp: SimpleParams):
         self.sp = sp
         self.reset()
 
     def reset(self) -> None:
+        """Back to the width assumed at the start."""
         self.recent: deque = deque(maxlen=self.sp.width_window)
         self.value = float(self.sp.road_width_cm)
 

@@ -40,6 +40,7 @@ FLAG = ((54, 54, 216), (63, 210, 255), (240, 240, 240))
 
 
 def _gradient(h: int, w: int, top, bottom) -> np.ndarray:
+    """A picture (float) that fades from the color top at the first row to bottom at the last one."""
     t = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
     return (np.array(top, np.float32) * (1 - t) + np.array(bottom, np.float32) * t).repeat(w, axis=1)
 
@@ -51,6 +52,7 @@ class Stadium:
     around) at time t seconds."""
 
     def __init__(self, width: int, height: int, seed: int = 7):
+        """Draw the layers once: sky, what stands in front of it, a few versions of the crowd, and the clouds."""
         self.w, self.h = width, height
         rng = np.random.default_rng(seed)
         sky = self._sky(rng)
@@ -74,6 +76,7 @@ class Stadium:
     # --- drawing, once -----------------------------------------------------------
 
     def _sky(self, rng) -> np.ndarray:
+        """The blue sky with the sun and its glow."""
         h, w = self.h, self.w
         sky = _gradient(h, w, SKY_TOP, SKY_HORIZON)
         glow = np.zeros((h, w), np.float32)
@@ -86,6 +89,7 @@ class Stadium:
         return sky * (1 - disc[..., None]) + np.array(SUN, np.float32) * disc[..., None]
 
     def _hills(self, img, solid, rng) -> None:
+        """Two rows of far hills, into the picture and into the mask of what hides the sky."""
         h, w = self.h, self.w
         xs = np.arange(w)
         for color, base, amp in ((HILLS[0], 0.62, 0.10), (HILLS[1], 0.72, 0.07)):
@@ -135,6 +139,7 @@ class Stadium:
         return seats
 
     def _trees(self, img, solid, rng, stands) -> None:
+        """Trees all around, except in front of the stands."""
         h, w = self.h, self.w
         floor = h - int(h * 0.08)
         for x in np.arange(10, w, 34):
@@ -180,6 +185,7 @@ class Stadium:
         return flags
 
     def _crowd(self, img, seats, rng) -> None:
+        """Fill the seat areas with people in random shirts, some seats empty."""
         for x0, y0, x1, y1 in seats:
             for y in range(y0 + 5, y1, 7):
                 for x in range(x0 + int(rng.integers(0, 4)), x1, 6):
@@ -190,6 +196,7 @@ class Stadium:
                     cv2.circle(img, (x, y - 3), 2, (150, 185, 225), -1)          # head
 
     def _clouds(self, rng) -> Tuple[np.ndarray, np.ndarray]:
+        """A layer of clouds that joins at 360 degrees: its colors (BGR) and how much it covers (0 to 1)."""
         h, w = self.h, self.w
         alpha = np.zeros((h, w), np.float32)
         shade = np.zeros((h, w), np.float32)

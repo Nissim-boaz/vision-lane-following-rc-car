@@ -29,6 +29,7 @@ RACE_S = 120.0      # without --seconds or --sim-params: a lap of the white boar
 
 
 def _fail(message: str) -> int:
+    """Print the error and return the exit code of a bad command line or file (2)."""
     print(f"error: {message}", file=sys.stderr)
     return 2
 
@@ -44,6 +45,15 @@ def summary(res: RaceResult, seconds: float) -> str:
 
 
 def main(argv=None) -> int:
+    """Run one race from the command line (argv: None for the program's own), record it when asked, and print
+    its summary. Returns the exit code: 0, or 2 for a bad argument or file.
+
+        read the track, the driver's parameters and the simulator's (RACE_S unless the file says otherwise)
+        a bad file, seed or length: say so and stop
+        --seconds replaces the race's length
+        run the race, with a recorder for --record
+        print one line
+    """
     ap = argparse.ArgumentParser(description="Run one simulated race (no window).")
     ap.add_argument("--track", default="dark_mat", help=TRACK_NAMES)
     ap.add_argument("--seed", type=int, default=0, help="seed for the randomness (default 0)")

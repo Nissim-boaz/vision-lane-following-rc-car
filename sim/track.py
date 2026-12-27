@@ -20,11 +20,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
+import cv2
 import numpy as np
 
 from core import car_specs
 
 SAMPLES_PER_SEGMENT = 50
+
+
+def picture_in(path: Union[str, Path]) -> Optional[np.ndarray]:
+    """The picture (BGR) in this file, upright as its EXIF says; None when there is none, or it cannot be read."""
+    try:
+        data = np.fromfile(str(path), np.uint8)                 # cv2.imread cannot open a Hebrew path on Windows
+        return cv2.imdecode(data, cv2.IMREAD_COLOR) if len(data) else None
+    except (OSError, cv2.error):
+        return None
 
 
 def _catmull_rom(ctrl: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -82,8 +92,13 @@ class Track:
     dashes: Optional[List[np.ndarray]] = field(default=None, repr=False, compare=False)   # its center line's
     marks: list = field(default_factory=list, repr=False, compare=False)   # [(BGR, polygon)]: a drawn sign
     surface: str = "tiles"      # what the car drives on (core.car_specs.SURFACES): its speeds differ
+    # The whole sheet as a photo shows it (BGR, sim/photo_track.py): drawn instead of paper and lines. Its file
+    # lies beside the track's
+    picture: Optional[np.ndarray] = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
+        """Work out what follows from the fields: how far along the road each point is, and how far the drawn
+        lines are from the center there (half the width where there is no drawn line)."""
         self.points = np.asarray(self.points, float)
         self.widths = np.asarray(self.widths, float)
         self.sheet_cm = tuple(float(v) for v in self.sheet_cm)
@@ -123,6 +138,7 @@ class Track:
         return cls(name, pts, widths, style, sheet_cm, floor, line_cm, ctrl, cw)
 
     def to_json(self, path: Union[str, Path]) -> None:
+        """Write the track's file, and beside it its picture if it has one (a .png with the same name)."""
         ctrl = self.points if self.control_points is None else self.control_points
         cw = self.widths if self.control_widths is None else self.control_widths
         width = float(cw[0]) if np.all(cw == cw[0]) else [float(w) for w in cw]
@@ -141,10 +157,15 @@ class Track:
             data["dashes"] = [points(d) for d in self.dashes]
         if self.marks:
             data["marks"] = [{"bgr": [int(c) for c in bgr], "points": points(p)} for bgr, p in self.marks]
+        if self.picture is not None:
+            file = Path(path).with_suffix(".png")
+            file.write_bytes(cv2.imencode(".png", self.picture)[1].tobytes())       # cv2.imwrite cannot write to a Hebrew path
+            data["picture"] = file.name
         Path(path).write_text(json.dumps(data, indent=1), encoding="utf-8")
 
     @classmethod
     def from_json(cls, path: Union[str, Path]) -> "Track":
+        """The track of a file as to_json wrote it. A picture that cannot be read is left out: the lines are drawn."""
         d = json.loads(Path(path).read_text(encoding="utf-8"))
         track = cls.from_control_points(d["name"], d["control_points"], d["width_cm"], d["style"],
                                         d["sheet_cm"], d["floor"], d.get("line_cm", 1.0))
@@ -157,6 +178,8 @@ class Track:
             track = dataclasses.replace(track, surface=d.get("surface", "tiles"), **drawn)
         track.center_line = bool(d.get("center_line", True))
         track.start_cm = float(d.get("start_cm", 0.0))
+        if "picture" in d:
+            track.picture = picture_in(Path(path).with_name(d["picture"]))
         return track
 
     def scaled(self, k: float) -> "Track":
@@ -171,11 +194,12 @@ class Track:
                      left_line=None if self.left_line is None else self.left_line * k,
                      right_line=None if self.right_line is None else self.right_line * k,
                      dashes=None if self.dashes is None else [d * k for d in self.dashes],
-                     marks=[(bgr, p * k) for bgr, p in self.marks], surface=self.surface)
+                     marks=[(bgr, p * k) for bgr, p in self.marks], surface=self.surface, picture=self.picture)
 
     # --- questions about the track --------------------------------------------
 
     def _segment(self, i: int):
+        """The center line's piece from point i to the next one (the last one leads back to the first)."""
         a, b = self.points[i], self.points[(i + 1) % len(self.points)]
         return a, b
 
@@ -190,6 +214,7 @@ class Track:
         return float(x), float(y), math.atan2(b[1] - a[1], b[0] - a[0])
 
     def half_width_at(self, index: int) -> float:
+        """Half the road's width at one of its points (cm)."""
         return float(self.widths[index % len(self.widths)] / 2)
 
     def edge_cm(self, index: int, lateral: float) -> float:
@@ -290,6 +315,7 @@ def load_track(name: str) -> Track:
 
 
 def _load_plain(name: str) -> Track:
+    """The track of this name, or in this file, on its own floor and paper (load_track says which names there are)."""
     if name in ("dark_mat", "white_board"):
         return fit_to_car(Track.from_json(TRACKS_DIR / f"{name}.json"))
     if name in REAL_BOARDS:                 # not scaled: some of their turns are tighter than the car's

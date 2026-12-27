@@ -14,7 +14,10 @@ each as short as a dash may be. So the points are also grouped into lines by whe
 across the road (place_groups), and a dash-shaped piece is an edge when its line is one:
 the outer line of three that lie like an edge, the dashes and an edge; or, of two lines with no
 long edge between them, the two edges a road apart, or the longer-pieced of two lines half a
-road apart (the dashes are short). There are no other decisions here.
+road apart (the dashes are short). There are no other decisions about a point's type here.
+
+With uturn_cue the lines are also searched for an island's tip, which tells of a U-turn ahead
+(_tips).
 
 Coordinates: (lateral cm, + right; forward cm from the camera's ground point).
 """
@@ -81,6 +84,7 @@ class Tip:
 
 @dataclass
 class Points:
+    """One view's points on the road's lines, each with its type and the line's direction there."""
     xy: np.ndarray          # (N, 2) cm
     kind: np.ndarray        # (N,) LEFT, RIGHT or DASH
     tangent: np.ndarray     # (N, 2) unit vectors along the line: forward part >= 0, or where
@@ -90,6 +94,7 @@ class Points:
 
     @staticmethod
     def empty() -> "Points":
+        """No line in view."""
         return Points(np.zeros((0, 2)), np.zeros(0, np.int8), np.zeros((0, 2)), np.zeros(0, bool))
 
 
@@ -118,7 +123,15 @@ def _dash_mask(mask: np.ndarray, valid: np.ndarray, width_px: float, params: Par
                any_from_cm: float = math.inf, joints: Optional[np.ndarray] = None) -> np.ndarray:
     """Pixels of blobs shaped like a dash: short, thin, along the road (the guide's direction),
     not cut by the side of the camera's view (the old shape test, without the chain and the
-    gap check), and not a broken line that was mended (its joints are in it)."""
+    gap check), and not a broken line that was mended (its joints are in it).
+
+        for each blob of line pixels, neither tiny nor much longer than a dash:
+            too short, too long, too thick (all by the road's width) or not slender: no dash
+            turned too far from the guide's direction there: no dash
+                (not asked with any_angle, nor of a blob any_from_cm ahead or farther)
+            cut by the side of the view, or mended: no dash
+            else a dash
+    """
     p = params
     out = np.zeros_like(mask)
     side = view_side(valid)
@@ -217,6 +230,8 @@ def _cells(mask: np.ndarray, cell_px: float, origin: Tuple[int, int] = (0, 0)) -
 
 
 def _to_car(birdseye, centers_px: np.ndarray, axis_px: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The points and directions from _cells in the car's frame: cm, and unit vectors that point ahead
+    (or straight sideways)."""
     xy = bev_to_cm(birdseye, centers_px)
     t = np.stack([axis_px[:, 0], -axis_px[:, 1]], axis=1)  # rows grow backward
     t[t[:, 1] < 0] *= -1                                   # forward part >= 0
@@ -254,6 +269,7 @@ def _rank_along(xy: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     for i, j in zip(*(a.tolist() for a in nonzero(linked))):
         near[i].append(j)
     def far_end(start: int) -> Tuple[int, np.ndarray]:
+        """The point that is the most hops from start, an end of the line, and every point's hops from start."""
         hops = _hops(near, start)
         top = np.flatnonzero(hops == np.max(np.where(np.isfinite(hops), hops, -1)))
         return int(top[np.argmax(d2[start, top])]), hops     # of the farthest in hops, the farthest
@@ -291,7 +307,17 @@ def _orient_ranked(xy: np.ndarray, tangent: np.ndarray) -> Tuple[np.ndarray, np.
 
 def _tip(xy: np.ndarray, tangent: np.ndarray, guide: Optional[Path], width_cm: float) -> Optional[Tip]:
     """The line of these points (cm, tangents from _cells) as an island's tip, or None (see
-    the TIP_ constants)."""
+    the TIP_ constants).
+
+        it reaches farther ahead than TIP_MAX_CM: no tip
+        put its points in order, from its end nearer the car; too little line: no tip
+        its two ends: each has to point steadily one way, and the two ways have to be opposite, else no tip
+        its farthest point ahead has to lie between the ends, and beyond both, else no tip
+            (the line does not open toward the car)
+        its legs are farther apart than a road is wide: no tip (the U-turn's outer edge)
+        its point nearest the guide is not about half a road from it (TIP_SIDE_FRAC): no tip
+        else a tip, on the side of the guide where most of the line lies
+    """
     if xy[:, 1].max() > TIP_MAX_CM:                  # no tip's apex is that far: most edge lines
         return None                                  # end here, before the costly ordering
     tangent, known, rank = _orient_ranked(xy, tangent)
@@ -375,6 +401,7 @@ def _joined(pieces: List[Tuple[np.ndarray, Tuple[int, int]]], birdseye) -> List[
             if d2.flat[k] > join_px ** 2:
                 continue
             (ya, xa), (yb, xb) = ea[k // d2.shape[1]], eb[k % d2.shape[1]]
+            # one mask with both lines, and the bridge between the nearest points of their far ends
             x0, y0 = min(xa0, xb0), min(ya0, yb0)
             x1 = max(xa0 + la.shape[1], xb0 + lb.shape[1])
             y1 = max(ya0 + la.shape[0], yb0 + lb.shape[0])
@@ -407,7 +434,16 @@ def _across(xy: np.ndarray, tangent: np.ndarray, guide: Optional[Path]) -> np.nd
 
 def _by_place(xy: np.ndarray, kind: np.ndarray, tangent: np.ndarray, piece_cm: np.ndarray,
               guide: Optional[Path], width_cm: float) -> np.ndarray:
-    """The kinds with dash-shaped points on an edge's line made edges (see the docstring)."""
+    """The kinds with dash-shaped points on an edge's line made edges (see the module's docstring).
+    piece_cm: how long the piece of line under each point is.
+
+        the points in lines, by their place across the road (place_groups); fewer than two lines: all stays
+        three neighboring lines, half a road from one to the next: an edge, the dashes, an edge
+            the dash-shaped points of the outer two are edge points
+        else, with only two lines, and both all of dash-shaped points:
+            a road apart, one on each side of the guide: they are the two edges
+            half a road apart: the one with the longest piece is the edge
+    """
     across = _across(xy, tangent, guide)
     groups = place_groups(across)
     if len(groups) < 2:
@@ -418,6 +454,7 @@ def _by_place(xy: np.ndarray, kind: np.ndarray, tangent: np.ndarray, piece_cm: n
     kind = kind.copy()
 
     def edge(g, side):
+        """This line is the road's edge on that side: its dash-shaped points are edge points."""
         kind[g[kind[g] == DASH]] = side
 
     for a in range(len(groups) - 2):                    # an edge, the dashes, an edge
@@ -469,7 +506,20 @@ def find_points(bev: np.ndarray, valid: np.ndarray, params: Params, sp: SimplePa
     of it. The guide is the path carried from the last frame, and in full right lock it is off:
     in the right U-turn of run 161323 most dash-shaped blobs were dropped for their direction
     or place against it (3.6 dash points a frame, against 35 in the left turns).
-    lines_seen: this view's lines, when they are known already (driver/mat.py)."""
+    lines_seen: this view's lines, when they are known already (driver/mat.py).
+
+        the view's line pixels, without wide areas (_drop_areas)
+        the blobs shaped like a dash are dashes (_dash_mask), the rest are lines
+        with uturn_cue: the islands' tips among these lines (_tips)
+        each line long enough to be an edge:
+            its end nearest the car is left or right of the guide: the whole line is that edge
+            too near the guide, or more than a road width from it: left out
+            its points, each with the line's direction away from that end
+        the dashes' points, up to a road width from the guide
+        a dash-shaped piece in the line of an edge is a piece of the edge (_by_place)
+        the other dashes have to lie in the road: up to half a road width from the guide, or up to
+            a whole one in a sharp turn and far ahead (dash_any_angle_from_cm)
+    """
     mask, joints = find_lines(bev, valid, params, surface) if lines_seen is None else lines_seen
     mask = _drop_areas(mask, birdseye.px_per_cm)
     width_px = sp.road_width_cm * birdseye.px_per_cm

@@ -81,9 +81,11 @@ class _Pen:
         self.tex = tex
 
     def _px(self, pts):
+        """Track cm -> texture pixels, in the fixed-point numbers that cv2 draws finer than a pixel with (SHIFT)."""
         return np.round(self.tex.world_to_px(pts) * _ONE).astype(np.int32)
 
     def line(self, a, b, color, width_cm):
+        """A straight line from a to b (cm), at least one pixel wide."""
         pa, pb = self._px(np.array([a, b]))
         thick = max(1, int(round(width_cm * self.tex.ppc)))
         cv2.line(self.tex.image, tuple(pa), tuple(pb), color, thick, cv2.LINE_AA, SHIFT)
@@ -95,13 +97,16 @@ class _Pen:
             self.line(pts[k], pts[k + 1], color, widths_cm[k])
 
     def poly(self, pts, color):
+        """A filled shape with these corners (cm)."""
         cv2.fillPoly(self.tex.image, [self._px(pts)], color, cv2.LINE_AA, SHIFT)
 
     def rect(self, x0, y0, x1, y1, color):
+        """A filled rectangle (cm)."""
         self.poly(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float), color)
 
 
 def _closed(a: np.ndarray) -> np.ndarray:
+    """The line with its first point once more at the end."""
     return np.vstack([a, a[:1]])
 
 
@@ -135,6 +140,7 @@ def _dashes(track: Track, rng, length_cm=(4.0, 8.0), gap_cm=(4.0, 8.0)):
 
 
 def _floor(pen: _Pen, track: Track, rng) -> None:
+    """Fill the whole texture with the track's floor: plain, or with tile joints, planks or a real floor's stains."""
     img, ppc = pen.tex.image, pen.tex.ppc
     img[:] = FLOORS[track.floor]
     h_cm, w_cm = img.shape[0] / ppc, img.shape[1] / ppc
@@ -193,7 +199,17 @@ def _joint(pen: _Pen, a, b, base: np.ndarray, rng) -> None:
         pen.line(a + s * (b - a), a + e * (b - a), tuple(int(v) for v in base * rng.uniform(*JOINT_LIGHT)), JOINT_CM)
 
 
+def _photo(pen: _Pen, track: Track) -> None:
+    """The sheet as a photo of the real board shows it (Track.picture)."""
+    (x0, y0), (x1, y1) = np.round(pen.tex.world_to_px(np.array([(0.0, 0.0), track.sheet_cm]))).astype(int)
+    way = cv2.INTER_AREA if x1 - x0 < track.picture.shape[1] else cv2.INTER_CUBIC
+    pen.tex.image[y0:y1, x0:x1] = cv2.resize(track.picture, (int(x1 - x0), int(y1 - y0)), interpolation=way)
+    pen.tex.sheet_bgr = tuple(int(v) for v in np.median(track.picture.reshape(-1, 3), axis=0))
+
+
 def _paper(pen: _Pen, track: Track, rng) -> None:
+    """A sheet of paper with a road drawn by hand: two edge lines and a dashed one. With the lines a real board has
+    (left_line, right_line, dashes, marks), those; else lines that waver a little, as a hand draws them."""
     w, h = track.sheet_cm
     if track.style == "pink_paper":
         light = rng.uniform(0, 1)
@@ -239,6 +255,15 @@ def _paper(pen: _Pen, track: Track, rng) -> None:
 
 
 def _mat(pen: _Pen, track: Track, rng) -> None:
+    """The dark mat with its drawings, and what is drawn on it beside the road's lines:
+
+        sand and patches of grass
+        red and white curbs along the outside of the turns
+        the road, its two edge lines and its dashes
+        a start line; on straights two chevrons and a crossing
+        a few soft folds in the mat
+        the floor again wherever something was drawn past the mat's edge
+    """
     w, h = track.sheet_cm
     floor = pen.tex.image.copy()
     pen.rect(0, 0, w, h, SAND)
@@ -287,6 +312,7 @@ def _mat(pen: _Pen, track: Track, rng) -> None:
 
 
 def _start_line(pen, track, right):
+    """Two rows of white squares across the road at its first point; the road shows between them."""
     p, r, half = track.points[0], right[0], track.widths[0] / 2
     tangent = np.array([r[1], -r[0]])
     size = track.widths[0] / 8
@@ -300,6 +326,7 @@ def _start_line(pen, track, right):
 
 
 def _chevrons(pen, track, i, right):
+    """Two arrow heads one behind the other on the road, from point i on."""
     tangent = np.array([right[i][1], -right[i][0]])
     w = track.widths[i]
     for k in range(2):
@@ -310,6 +337,7 @@ def _chevrons(pen, track, i, right):
 
 
 def _crossing(pen, track, i, right):
+    """Three white stripes across the road, from point i on."""
     tangent = np.array([right[i][1], -right[i][0]])
     half = track.widths[i] / 2 * 0.9
     for k in range(3):
@@ -336,7 +364,9 @@ def render_texture(track: Track, ppc: float = 8.0, seed: int = 0) -> Texture:
         own.floor = paper_floor
         _floor(_Pen(Texture(np.zeros_like(tex.image), tex.ppc, tex.origin_cm, FLOORS[paper_floor])), own, rng)
         _floor(pen, track, np.random.default_rng([seed, 1]))
-    if track.style in ("white_paper", "pink_paper"):
+    if track.picture is not None:
+        _photo(pen, track)
+    elif track.style in ("white_paper", "pink_paper"):
         _paper(pen, track, rng)
     elif track.style == "dark_mat":
         _mat(pen, track, rng)

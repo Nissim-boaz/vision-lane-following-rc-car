@@ -1,6 +1,8 @@
 """
-C: the camera's mount (horizon row and yaw) from a straight road, at the start of a run. How far the
-camera leans sideways the road's lines do not say (Mount.roll_deg): that is given, and kept.
+C: the camera's mount (horizon row and yaw) from one look at a straight road. How far the camera
+leans sideways the road's lines do not say (Mount.roll_deg): that is given, and kept. For the car's own
+camera whole drives gave a better mount than such a look does (car_specs.CAMERA_YAW_DEG), and the car drives
+with that one: the look is for a camera that was mounted anew (simulate.py --measure-camera).
 
 The car stands centred and straight on a straight section. For a second, each frame's line
 points (driver/simple/points.py) are grouped into lines by where they lie across the road
@@ -34,7 +36,8 @@ MIN_LINE_ROWS = 40.0        # a line counts when its points span this many rows
 STILL_PX = 3.0              # the vanishing point stays this close to its median...
 STILL_SHARE = 0.8           # ...in this share of the frames
 MAX_PITCH_DEG = 3.0         # farther than this from the measured mount: refused
-MAX_YAW_DEG = 6.0           # the real camera looks ~3.3 deg to the left on its magnet (2026-12-15)
+MAX_YAW_DEG = 6.0           # a camera, or a car, turned farther to the side is refused: put it straight. 37 looks of
+                            # 2026-12-24/25, from a camera that stayed as it was, were up to 5.5 deg off
 WIDTH_CM = (9.0, 15.0)      # the road's width after calibration, at WIDTH_AT_CM ahead
 WIDTH_AT_CM = 15.0
 PARALLEL_DEG = 3.0          # the two edges after calibration
@@ -47,7 +50,13 @@ def line_core(g: np.ndarray, tol: float = ON_LINE_CM) -> np.ndarray:
     through the most of them, from a point near the car to one far ahead, then fitted to
     those. Points off it are left out: on the track on 2026-12-16 a patch of carpet beside
     the mat joined the right edge's group near the car, and the road came out 19 cm wide and
-    its lines 5 degrees apart (the tape says 11-13 cm). Fewer than 4 points: kept whole."""
+    its lines 5 degrees apart (the tape says 11-13 cm). Fewer than 4 points: kept whole.
+
+        for each pair of points, one of the nearest third and one of the farthest (some of them, evenly picked):
+            how many points lie at most tol beside the straight line through the two?
+        a straight line fitted to the points of the best pair's line
+        keep the points at most tol beside that one
+    """
     if len(g) < 4:
         return g
     order = g[np.argsort(g[:, 1])]
@@ -141,6 +150,9 @@ class MountCalibration:
         self._last_lines: Optional[List[np.ndarray]] = None
 
     def add(self, points: Points, t: float) -> None:
+        """One frame's line points, seen at time t (s): split into lines, these put back into the undistorted
+        picture, and the point where they meet. A frame without such a point counts too: result asks how
+        many had one."""
         if self._t0 is None:
             self._t0 = t
         if t < self._t0:
@@ -157,12 +169,25 @@ class MountCalibration:
             self._last_lines = lines
 
     def done(self, t: float) -> bool:
+        """Whether enough was seen: `seconds` of frames, the newest one at time t (s)."""
         return self._t0 is not None and t - self._t0 >= self.seconds - 1e-9
 
     def _refuse(self, reason: str) -> MountResult:
+        """The mount stays as it was."""
         return MountResult(False, self.mount, reason)
 
     def result(self) -> MountResult:
+        """The mount that the frames show; or the one it had, and why this look cannot be trusted.
+
+            the road's lines met in no more than half of the frames: refused
+            the vanishing point = the median of the frames' meeting points
+            fewer than STILL_SHARE of these lie within STILL_PX of it: something moved, refused
+            turn it back by the camera's lean (known, not measured here): its row is the horizon row, and its
+                column gives the yaw
+            the pitch too far from the measured mount's, or the camera turned too far to the side: refused
+            seen through this mount the road is not straight, or not as wide as a road (_check_road): refused
+            else this is the mount
+        """
         if not self._vps or len(self._vps) * 2 <= self._frames:
             return self._refuse("fewer than two road lines seen: put the car on a straight section")
         vps = np.array(self._vps)

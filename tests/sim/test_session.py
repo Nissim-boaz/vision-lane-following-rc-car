@@ -6,7 +6,7 @@ import pytest
 from core.controls import Command
 from sim.car import ManualCommand
 from sim.params import SimParams
-from sim.session import MENU_ITEMS, Action, Held, ManualControl, Session, track_after
+from sim.session import MENU_ITEMS, Action, Held, ManualControl, Session
 
 
 def test_speed_rises_while_held_and_stays_when_released():
@@ -64,13 +64,6 @@ def test_stop_keeps_the_wheel():
     assert (m.wheel, m.speed) == (70.0, 0.0)
 
 
-@pytest.mark.parametrize("name, nxt", [("dark_mat", "white_board"), ("white_board", "long:1"),
-                                       ("long:3", "long:4"), ("random:1", "random:2"),
-                                       ("random:9", "random:10"), ("oval", "long:1")])
-def test_track_order(name, nxt):
-    assert track_after(name) == nxt
-
-
 # --- the session -------------------------------------------------------------------
 
 FAST = SimParams(effects=False, race_seconds=2.0)
@@ -116,7 +109,7 @@ def test_keys_do_nothing_while_the_menu_is_open(tmp_path):
     ticks(s, 2)
     race = s.race
     s.handle(Action.TOGGLE_MENU)
-    for a in (Action.TOGGLE_MODE, Action.RESTART, Action.NEXT_TRACK, Action.TOGGLE_RECORD, Action.TOGGLE_PAUSE):
+    for a in (Action.TOGGLE_MODE, Action.RESTART, Action.TOGGLE_RECORD, Action.TOGGLE_PAUSE):
         s.handle(a)
     assert (s.mode, s.track_name, s.race, s.recording, s.paused) == ("auto", "dark_mat", race, False, False)
     assert s.menu_open
@@ -151,7 +144,7 @@ def test_resume_closes_the_menu():
     assert not s.menu_open and s.tick(Held()) is not None
 
 
-def test_restart_and_next_track_start_running():
+def test_restart_starts_running():
     s = session()
     s.handle(Action.TOGGLE_MODE)
     ticks(s, 3)
@@ -160,8 +153,8 @@ def test_restart_and_next_track_start_running():
     assert not s.paused and s.race.index == 0 and s.mode == "manual" and s.track_name == "dark_mat"
     ticks(s, 60)
     assert s.race_over
-    s.handle(Action.NEXT_TRACK)
-    assert s.track_name == "white_board" and not s.race_over and s.tick(Held()) is not None
+    s.handle(Action.RESTART)
+    assert s.track_name == "dark_mat" and not s.race_over and s.tick(Held()) is not None
 
 
 def test_a_settings_file_is_read_once(tmp_path):
@@ -170,7 +163,6 @@ def test_a_settings_file_is_read_once(tmp_path):
     s = Session("oval", str(path))
     path.write_text('{"effects": false,', encoding="utf-8")      # half an edit, while the window is open
     s.handle(Action.RESTART)
-    s.handle(Action.NEXT_TRACK)
     assert s.sim.race_seconds == 2.0 and not s.sim.effects
 
 

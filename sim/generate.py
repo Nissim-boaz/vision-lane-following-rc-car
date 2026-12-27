@@ -303,9 +303,12 @@ def _connected(cells: np.ndarray) -> bool:
 
 
 def _carved_cells(nx: int, ny: int, keep_share: Tuple[float, float], rng: np.random.Generator) -> np.ndarray:
-    """The full grid with dents cut in from its sides: cells on the edge of the shape are
-    taken away one at a time while it stays one piece without holes and still reaches all
-    four sides of the grid (the road touches every sheet edge, as on the real boards)."""
+    """The full grid with dents cut in from its sides (the road touches every sheet edge, as on the real boards).
+
+        start with every cell filled; draw how many to keep
+        until that many are left (at most 200 tries):
+            take away a random cell on the edge of the shape
+            put it back if the shape falls apart, gets a hole, or no longer reaches all four sides"""
     cells = np.ones((nx, ny), bool)
     target = int(round(rng.uniform(*keep_share) * nx * ny))
     tries = 0
@@ -323,9 +326,15 @@ def _carved_cells(nx: int, ny: int, keep_share: Tuple[float, float], rng: np.ran
 
 
 def _winding_corners(kind: Kind, width_cm: float, rng: np.random.Generator) -> np.ndarray:
-    """Corners of a long winding loop: the outline of a random shape grown from grid cells
-    (dents and arms of the shape become hairpins and S-bends), each corner moved a little
-    so not every turn is 90 degrees."""
+    """Corners of a long winding loop: the outline of a random shape of grid cells (its dents and arms become
+    hairpins and S-bends), each corner moved a little so that not every turn is 90 degrees.
+
+        fit a grid of cells inside the margins (fill_sheet: stretch the cells to the sheet)
+        carve: take the outline of the carved full grid, and done
+        else grow the shape from one random cell:
+            add a neighbouring cell, mostly one that makes an arm longer (ARM_SHARE)
+            take it back if it closes a hole
+        take the outline and jitter its corners"""
     w, h = kind.sheet_cm
     cell, jitter = kind.grid_cm, kind.jitter_cm
     inset = width_cm * 1.15 / 2 + kind.margin_cm + jitter
@@ -364,6 +373,7 @@ START_BEFORE_CM, START_AFTER_CM = 10.0, 15.0
 def _turning(track: Track, s: float) -> float:
     """Largest heading change (rad) over START_BEFORE_CM before s and START_AFTER_CM after."""
     def change(a, b):
+        """The heading change (rad, 0..pi) between two places along the track."""
         return abs((track.pose_at(b)[2] - track.pose_at(a)[2] + math.pi) % (2 * math.pi) - math.pi)
     return max(change(s - START_BEFORE_CM, s), change(s, s + START_AFTER_CM))
 
@@ -377,6 +387,7 @@ def _start_on_straight(track: Track) -> Track:
 
 
 def _radii(kind: Kind, n: int, rng: np.random.Generator) -> np.ndarray:
+    """n corner radii (cm): for each a band (tight, medium, wide) by the kind's chances, then a radius in it."""
     bands = rng.choice(len(kind.radius_bands), size=n, p=kind.radius_weights)
     return np.array([rng.uniform(*kind.radius_bands[b]) for b in bands])
 
@@ -432,7 +443,20 @@ def generate_track(seed: int, kind: str = "a0") -> Track:
 
 
 def generate_unscaled_track(seed: int, kind: str = "a0") -> Track:
-    """generate_track before scaling to the car."""
+    """generate_track before scaling to the car.
+
+        seed the generator (each kind has its own stream)
+        draw the style, floor and line width; boards: pink or white, with or without a center line
+        up to `attempts` times:
+            draw a road width and the corners (a winding grid shape, or points around the sheet)
+            draw a radius for each corner
+            winding: limit each radius to the room at its corner; too small for the tightest band: draw again
+            the rounded corners would overlap: draw again
+            round the corners and vary the width along the lap
+            the loop is too short: draw again
+            it passes check_track (and, where asked, has a hairpin and an S-bend):
+                start on its straightest part and return it
+        nothing passed: a plain stadium loop"""
     k = KINDS[kind]
     rng = np.random.default_rng(seed if SEED_STREAM[kind] is None else [seed, SEED_STREAM[kind]])
     sheet_cm = k.sheet_cm
@@ -446,6 +470,7 @@ def generate_unscaled_track(seed: int, kind: str = "a0") -> Track:
         center_line = bool(rng.random() < CENTER_LINE_SHARE)
 
     def build(ctrl, width):
+        """A Track through these points with the drawn style and a width that varies along the lap."""
         t = Track.from_control_points(name, ctrl, width, style, sheet_cm, floor, line_cm)
         t.center_line = center_line
         t.widths = _width_profile(t, width, rng)

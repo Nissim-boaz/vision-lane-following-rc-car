@@ -15,7 +15,8 @@ from sim.broadcast import (HOLD_S, KEYS, Layout, StateHold, _surface, driving_st
                            gauge_end, render, run_window, speed_line)
 from sim.params import SimParams                       # noqa: E402
 from sim.session import Action, Held, Session          # noqa: E402
-from tests.sim.test_car_session import feed, setup      # noqa: E402
+from sim.laps import LapState                          # noqa: E402
+from tests.sim.test_car_session import feed, setup, with_laps      # noqa: E402
 
 FAST = SimParams(effects=False, race_seconds=3.0)
 
@@ -451,12 +452,12 @@ def test_a_held_turn_keeps_counting_its_angle():
     assert hold.update(driving_state(Confidence.ONE_EDGE, 6, 20.0, 1, False), 0.04).text.endswith("20\u00b0")
 
 
-@pytest.mark.parametrize("speed, top, lock, end", [
-    (6.0, 7.06, None, 10), (0.0, 7.06, None, 10), (26.0, 7.06, None, 30), (-30.0, 7.06, None, 30),
-    (5.0, 7.06, 15.0, 15), (60.0, 100.0, None, 100), (0.0, 10.0, None, 10), (0.0, 45.0, None, 50),
+@pytest.mark.parametrize("speed, top, end", [
+    (6.0, 7.06, 10), (0.0, 7.06, 10), (26.0, 7.06, 30), (-30.0, 7.06, 30), (5.0, 14.12, 15), (60.0, 100.0, 100),
+    (0.0, 10.0, 10), (0.0, 45.0, 50),
 ])
-def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, lock, end):
-    assert gauge_end(speed, top, lock) == end
+def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, end):
+    assert gauge_end(speed, top) == end
 
 
 def test_speed_line_is_the_measured_speed():
@@ -466,9 +467,9 @@ def test_speed_line_is_the_measured_speed():
 
 
 def test_speed_line_knows_the_car_is_slower_at_full_lock():
-    assert speed_line(10.0, "mat") == "about 16 cm/s"
-    assert speed_line(10.0, "mat", 100) == "about 10 cm/s"
-    assert speed_line(10.0, "mat", 0) == "about 11 cm/s"
+    assert speed_line(10.0, "mat") == "about 22 cm/s"
+    assert speed_line(10.0, "mat", 100) == "about 12 cm/s"
+    assert speed_line(10.0, "mat", 0) == "about 17 cm/s"
 
 
 @pytest.mark.parametrize("track, surface", [("real_mat", "mat"), ("dark_mat", "tiles")])
@@ -551,18 +552,14 @@ def test_the_cars_view_takes_the_maps_corner():
     assert rect.topright == layout.map_box.topright
 
 
-def test_two_digits_typed_quickly_lock_that_speed():
-    from sim.broadcast import SpeedTyping
-    k = SpeedTyping()
-    assert k.key(1, 10.0) == 10.0               # one digit: 10 % at once, as before
-    assert k.key(5, 10.4) == 15.0               # a second within a second: 15 %
-    assert k.key(0, 20.0) == 100.0
-    assert k.key(7, 20.5) == 7.0                # 0 then 7: 7 %
-    assert k.key(3, 22.0) == 30.0               # after a pause: a new number
-    assert k.key(2, 22.3) == 32.0
-    assert k.key(4, 22.6) == 40.0               # a third digit starts again
-    assert k.key(1, 30.0) == 10.0
-    assert k.key(0, 30.3) is None               # 1 0 = 10 %: kept, not locked again (that unlocks)
+def test_the_menu_lists_only_the_keys_that_do_something_in_its_window():
+    from sim.broadcast import key_help
+    keys = lambda s: [key for key, _ in key_help(s)]
+    race, car = Session(sim=FAST), setup()[0]
+    assert keys(race) == ["SPACE", "M", "W / S", "A / D", "R", "T", "V", "I", "P", "B", "ESC"]
+    assert keys(car) == [k for k in keys(race) if k not in ("T", "B")]          # no track screen, nothing to bump
+    car.measure_camera = True
+    assert keys(car)[-2:] == ["C", "ESC"]
 
 
 def _car_window(monkeypatch, gap_s, n_frames):
@@ -598,7 +595,8 @@ def _car_window(monkeypatch, gap_s, n_frames):
     cam = CarCamera(open_capture=lambda url: Capture(), reopen_s=99.0)
     s = CarSession(cam, Link())
     waits, ticks, tick = [], [], s.tick
-    s.driver.step = lambda image, t: waits.append(time.monotonic() - s._start - t) or _still()
+    s.driver.step = lambda image, t, draw: waits.append(time.monotonic() - s._start - t) or _still()
+    s.driver.drawn = lambda result: result
 
     def counted(held):
         ticks.append(time.monotonic())
@@ -631,3 +629,71 @@ def test_the_cars_window_still_ticks_without_video(monkeypatch):
     _, ticks = _car_window(monkeypatch, 0.3, 4)
     gaps = np.diff(ticks[1:])
     assert np.median(gaps) < 0.06 and gaps.max() < 0.25
+
+
+# --- the car's laps and its battery ------------------------------------------------------------
+
+def _car_with_laps(state, battery=None):
+    s, cam, link, now = with_laps()
+    s.params = replace(s.params, speed_hold=True)
+    feed(cam, now, 0)
+    s.tick(Held())
+    s.lap_watch.state, s.battery = state, battery
+    return s
+
+
+def test_the_car_shows_its_laps():
+    from sim.broadcast import _top_texts
+    assert _top_texts(_car_with_laps(LapState()))[2:-1] == ["Laps 0"]
+    assert _top_texts(_car_with_laps(LapState(3, 21.14, 20.92, "real_mat")))[2:-1] == ["Laps 3", "Last 21.1 s", "Best 20.9 s"]
+    lost = _car_with_laps(LapState(3, 21.14, 20.92, "real_mat"))
+    lost.lap_watch.error = "the lap counter ended"
+    assert not any("Lap" in text for text in _top_texts(lost))
+
+
+@pytest.mark.parametrize("worth, bars", [(None, None), (1.2, 4), (0.6, 4), (0.4, 3), (0.0, 2), (-0.5, 1), (-1.5, 0)])
+def test_battery_bars(worth, bars):
+    from sim.broadcast import battery_bars
+    assert battery_bars(worth) == bars
+
+
+def test_the_battery_icon_fills_with_its_bars():
+    from sim.broadcast import BATTERY_COLORS, _draw_battery
+    pygame.init()
+    layout, filled = Layout((1280, 720)), {}
+    for worth in (None, -1.5, -0.5, 0.0, 0.4, 0.8):
+        screen = pygame.Surface((1280, 720))
+        box = _draw_battery(screen, _car_with_laps(LapState(), worth), layout)
+        px = pygame.surfarray.array3d(screen)[box.left:box.right, box.top:box.bottom]
+        filled[worth] = max(int(near(px, color, 12).sum()) for color in set(BATTERY_COLORS))
+    assert filled[None] == filled[-1.5] == 0
+    assert 0 < filled[-0.5] < filled[0.0] < filled[0.4] < filled[0.8]
+
+
+def test_no_battery_icon_without_the_speed_it_is_worked_out_from(monkeypatch):
+    import sim.broadcast as b
+    pygame.init()
+    drawn = []
+    monkeypatch.setattr(b, "_draw_battery", lambda screen, session, layout: drawn.append(1) or pygame.Rect(0, 0, 9, 9))
+    s = _car_with_laps(LapState())
+    screen, layout = pygame.Surface((1280, 720)), Layout((1280, 720))
+    render(screen, s, layout)
+    s.params = replace(s.params, speed_hold=False)
+    render(screen, s, layout)
+    render(screen, Session(sim=FAST), layout)
+    assert len(drawn) == 1
+
+
+@pytest.mark.parametrize("size", [(960, 540), (1280, 720), (1920, 1080)])
+def test_the_cars_chips_stay_clear_of_rec_and_the_battery(size):
+    from sim.broadcast import _draw_battery, _draw_top
+    pygame.init()
+    s = _car_with_laps(LapState(12, 121.4, 120.9, "real_mat"), 0.4)
+    layout, screen = Layout(size), pygame.Surface(size)
+    boxes = _draw_top(screen, s, layout)
+    battery = _draw_battery(screen, s, layout)
+    rec_right = layout.mode_switch.right + round(12 * layout.u) + layout.font.size("REC")[0] + round(42 * layout.u)
+    for i, box in enumerate(boxes):
+        assert box.left >= rec_right and box.right <= battery.left
+        assert box.collidelist(boxes[i + 1:]) == -1
+    assert battery.right <= size[0]

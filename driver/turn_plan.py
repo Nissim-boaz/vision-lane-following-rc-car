@@ -39,11 +39,27 @@ MIN_TURN_DEG = 75.0     # a path that bends less than this has no corner in view
 MIN_POINTS = 8          # a path shorter than this (4 cm) says nothing
 STEER_LAG_S = 0.25      # from a picture to half the turn rate it commands (56 locks, 2026-12-22/23):
                         # the car drives on straight that long
+SWING_S = 0.07          # ...from straight ahead: from the other full lock the wheels need this much longer (they go from
+                        # the middle to a full lock in 0.09 s: 73 locks in four drives of 2026-12-25)
 SIGHTINGS = 5           # so many frames must agree before a lock begins on the path's word...
 MATCH_CM = 2.0          # ...each within this of where the car's motion puts the last ones
 GAIN = 0.4              # how far one frame moves the estimate
-MISSES = 3              # frames in a row that disagree start the estimate over (from the last one)
+MISSES = 3              # frames in a row that disagree start the estimate over (from the last one)...
 BLIND_FRAMES = 12       # ...and so many without any answer drop it
+LINE_SIGHTINGS = 3      # instead of SIGHTINGS where a line across shows the same corner (path_lock_again): at 16 cm/s
+                        # five frames took 4 cm (run 20261225_123822, 93.4 s)
+AGAIN_S = 1.0           # a left lock this soon after another left turn is the second of two (0.2-0.6 s on the pink mat;
+                        # 0.8-1.8 s in run 20261225_134705, where the car crept: more changes no lock of that drive)
+# A left lock is opened (path_open_cm) by where it will end as the path shows it in this part of the turn: before, the
+# wheels have not answered yet; beyond, the path's end is often the next bend's (in most of the 20 left locks of
+# three drives, 2026-12-25)
+OPEN_DEG = (5.0, 35.0)
+OPEN_ANSWER_DEG = 15.0  # ...so far the car turns on until its wheels are straight (0.25 s at 60 deg/s)
+OPEN_LEAST_CM = 1.5     # ...for less than this it goes on as it is...
+OPEN_MAX_CM = 6.0       # ...and it goes straight for this at most
+OPEN_READINGS = 5       # ...by so many readings at least, the last of which must ask for it too. By three, 3 of the 6
+                        # openings in 59 recorded left locks (2026-12-25) came from a misread first frame, for 2.7-3.5 cm:
+                        # after one of them the path read -5.9, -2.6, -5.3 and -2.9
 ENDS_KEEP_CM = 3.0      # LockEnds: a reading counts until the car has driven this far since (0.6-0.8 s)...
 ENDS_READINGS = 9       # ...at most the last so many...
 ENDS_LEAST = 3          # ...and so many must be there. On the white board of 20261224_145116 the readings
@@ -67,8 +83,9 @@ RIGHT_TURN_DEG = 50.0   # a right corner is read from this much of its bend in v
 # drives of 2026-12-22/23 it was 2.9-28 cm for the true ones (in the turn before the U-turn 5-16.5) and
 # 1.1 cm at most for the false ones: the second left corner's inner edge at the lens's dark corner (144744,
 # 261.4 s; 230502, 62.6 s), two lines cut off by the view's side in the first right turn (144744, 223.7 s).
-# At a right lock any tip still ahead does (a real U-turn's was seen in 4 frames, run 20261222_190012). A
-# way and not a time or a number of frames: a faster car or a slower computer sees less of the same tip
+# At a right lock any tip still ahead does (a real U-turn's was seen in 4 frames, run 20261222_190012), unless
+# uturn_tip_seen_cm asks for more. A way and not a time or a number of frames: a faster car or a slower computer
+# sees less of the same tip
 TIP_SEEN_CM = 2.0
 # The way out of a turn into a U-turn the other way (UturnApproach), measured on three filmed drives
 APPROACH_FAR_CM = 16.0  # the lane's heading is the road's before the U-turn while the island's tip is this
@@ -80,8 +97,6 @@ APPROACH_SIGHTINGS = 5  # so many headings before their median counts
 APPROACH_TURN_DEG = 45.0    # a heading by which the whole turn is less than this is not the next road's: it is
                         # the old road's, still straight ahead, or a wrong one (-76 deg in a right turn, 144744)
 APPROACH_GAIN = 0.4     # how far one sighting of the tip moves the car's place beside the island
-APPROACH_PAST_DEG = 12.0    # the turn goes on past straight ahead by this much at most: over the 5 cm that are
-                        # left it moves the car 1-2 cm, about as much as the island's place may be wrong
 APPROACH_SHORT_DEG = 10.0   # ...and never ends more than this short of it
 UTURN_TIP_CM = 5.0      # the U-turn's circle begins when the tip is this far ahead of the rear axle
 
@@ -94,10 +109,16 @@ def lock_radius_cm(side: int, params: Params) -> float:
 
 
 def lock_end(path: Optional[Path], side: int, lag_cm: float, params: Params,
-             min_turn_deg: float = MIN_TURN_DEG) -> Optional[float]:
+             min_turn_deg: float = MIN_TURN_DEG, full_deg: float = FULL_DEG) -> Optional[float]:
     """A full lock to side begun now, after lag_cm straight on: how far (cm) from the road's center the
-    rear axle is once it has turned as far as the road does (FULL_DEG at most), + = to the corner's
-    outer side. None when the path shows no such corner (of min_turn_deg at least)."""
+    rear axle is once it has turned as far as the road does (full_deg at most), + = to the corner's
+    outer side. None when the path shows no such corner (of min_turn_deg at least).
+
+        turn: how far the road ahead of the car turns to side, full_deg at most; less than min_turn_deg: None
+        the car: lag_cm straight on, then along its full-lock circle until it has turned as far
+        the road: the first place ahead where it points that way
+        the answer: how far the car is beside the road there
+    """
     if path is None or len(path.xy) < MIN_POINTS:
         return None
     xy, back = path.xy, params.camera_to_rear_axle_cm
@@ -105,13 +126,23 @@ def lock_end(path: Optional[Path], side: int, lag_cm: float, params: Params,
     ahead = xy[:, 1] > -back - 1.0
     if not ahead.any():
         return None
-    turn = min(FULL_DEG, float(bend[ahead].max()))
+    turn = min(full_deg, float(bend[ahead].max()))
     if turn < min_turn_deg:
         return None
     a, r = math.radians(turn), lock_radius_cm(side, params)
     x, y = side * r * (1 - math.cos(a)), -back + lag_cm + r * math.sin(a)
     k = int(np.argmax(ahead & (bend >= turn - 1e-6)))        # where the road first points that way
     return float(side * ((y - xy[k, 1]) * math.sin(side * a) - (x - xy[k, 0]) * math.cos(a)))
+
+
+def turn_end(path: Optional[Path], side: int, turned_deg: float, params: Params) -> Optional[float]:
+    """lock_end for a full lock that has turned turned_deg so far: where it ends if it goes on."""
+    return lock_end(path, side, 0.0, params, MIN_TURN_DEG - turned_deg, FULL_DEG - turned_deg)
+
+
+def tip_lock_end(tip_cm: float, road_cm: float, side: int, lag_cm: float, params: Params) -> float:
+    """lock_end by the island's tip, tip_cm ahead of the camera: the road's middle goes around it half a road beyond it."""
+    return lock_radius_cm(side, params) + lag_cm - params.camera_to_rear_axle_cm - (tip_cm + road_cm / 2)
 
 
 def _beside(path: Path, points: Points, kind: int, near_cm: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -168,6 +199,7 @@ class LockEnds:
         self.clear()
 
     def clear(self) -> None:
+        """Forget the readings: the next ones are of another corner."""
         self._ends: Deque[Tuple[float, float]] = deque(maxlen=ENDS_READINGS)    # driven since, where it ends now
 
     def update(self, seen_cm: Optional[float], driven_cm: float) -> None:
@@ -182,6 +214,10 @@ class LockEnds:
         """Where a lock begun now would end; None: too few readings."""
         return float(np.median([end for _, end in self._ends])) if len(self._ends) >= ENDS_LEAST else None
 
+    def sure_cm(self, readings: int) -> Optional[float]:
+        """The same by so many readings at least, and no farther to the inner side than the last one says."""
+        return max(self.end_cm, self._ends[-1][1]) if len(self._ends) >= max(readings, ENDS_LEAST) else None
+
 
 class LockPlan:
     """The predicted end of a lock to one side, followed over the frames."""
@@ -190,14 +226,23 @@ class LockPlan:
         self.clear()
 
     def clear(self) -> None:
+        """No corner is known: the next frame that shows one is the first."""
         self.end_cm: Optional[float] = None     # where a lock begun now would end (lock_end), None = no corner
         self.sightings = 0                      # frames that agree on it
         self._misses = 0
 
-    def update(self, seen_cm: Optional[float], driven_cm: float) -> None:
-        """This frame's lock_end (None: no corner in view), driven_cm after the last frame's."""
+    def update(self, seen_cm: Optional[float], moved_cm: float) -> None:
+        """This frame's lock_end (None: no corner in view); the car's own motion since the last frame moved it by
+        moved_cm.
+
+            the estimate moves with the car
+            no corner in this frame: a miss; the BLIND_FRAMES-th in a row drops the estimate
+            this frame agrees with it (within MATCH_CM): one more sighting, the estimate goes a part of the way there
+            it says something else: a miss; the MISSES-th in a row starts over from what it says
+            there was no estimate: this frame's is the first
+        """
         if self.end_cm is not None:
-            self.end_cm += driven_cm
+            self.end_cm += moved_cm
         if seen_cm is None:
             self._misses += 1
             if self._misses >= BLIND_FRAMES:
@@ -210,10 +255,14 @@ class LockPlan:
             if self.end_cm is None or self._misses >= MISSES:
                 self.end_cm, self.sightings, self._misses = seen_cm, 1, 0
 
-    def ready(self, wanted_cm: float) -> bool:
-        """Lock now: enough frames, the last one too, agree that it ends at wanted_cm or past it."""
-        return (self.end_cm is not None and self.sightings >= SIGHTINGS and self._misses == 0
-                and wanted_cm <= self.end_cm <= wanted_cm + LATE_CM)
+    def ready(self, wanted_cm: float, line: bool = False, again_frames: int = 0) -> bool:
+        """Lock now: enough frames, the last one too, agree that it ends at wanted_cm or past it. line: a line
+        across shows the same corner: fewer frames will do, and one understood late is believed. again_frames
+        (path_again_frames): so many that agree will do, and one frame after them may be missing or odd, with a line
+        across too."""
+        enough = LINE_SIGHTINGS if line else again_frames or SIGHTINGS
+        return (self.end_cm is not None and self.sightings >= enough and self._misses <= (1 if again_frames else 0)
+                and self.end_cm >= wanted_cm and (line or self.end_cm <= wanted_cm + LATE_CM))
 
 
 class UturnApproach:
@@ -224,6 +273,7 @@ class UturnApproach:
     comes from the tip, and between its sightings from this turn's own circle."""
 
     def __init__(self, side: int, params: Params):
+        """A turn to the other side than the U-turn's has begun: nothing is known of its way out yet."""
         self.side = side                            # the U-turn's, +1 right, -1 left
         self.past_deg: Optional[float] = None       # the nose past the road's direction, away from the island
         self.center_cm: Optional[float] = None      # the circle's center beside the axis, + = away from the island
@@ -233,9 +283,13 @@ class UturnApproach:
         self._at: Optional[Tuple[float, float]] = None      # the rear axle: beside the axis, before the tip (cm)
         self._radius_cm, self._turn_cm = lock_radius_cm(side, params), lock_radius_cm(-side, params)
         self._back_cm = params.camera_to_rear_axle_cm
+        self._wanted_cm, self._past_max_deg = params.uturn_center_cm, params.uturn_past_deg
+        self._by_nose = params.uturn_turn_by_nose
 
     @property
     def ready(self) -> bool:
+        """Enough was seen to say where the car comes out: the road's direction in APPROACH_SIGHTINGS frames, and the
+        island's tip over TIP_SEEN_CM of the way."""
         return len(self._ways) >= APPROACH_SIGHTINGS and self._seen_cm >= TIP_SEEN_CM
 
     @property
@@ -247,7 +301,17 @@ class UturnApproach:
                seen_cm: float) -> None:
         """This frame's lane heading (+ = right, None = no lane), how far this turn has turned the car,
         the island's tip (lateral, forward of the lens; None = not in view) and how far the car drove with it
-        in view (it starts over when the tip was lost and is seen again: the stretches are added up)."""
+        in view (it starts over when the tip was lost and is seen again: the stretches are added up).
+
+            add up how far the car drove with the tip in view
+            tip and lane in view: note the road's direction by the lane's heading, counted from where the turn began,
+                while the tip is still far ahead (APPROACH_FAR_CM), and not when it is the old road's direction
+            too little was seen yet (ready): nothing more
+            past_deg: the median of those directions, and how far the car has turned since the turn began
+            the car's place beside the island and before its tip moves on along this turn's own circle
+            with the tip in view, it goes a part of the way (APPROACH_GAIN) to where the tip puts it
+            center_cm: the U-turn's circle, if this turn ended here and the car went straight on to it
+        """
         self._seen_cm += seen_cm - self._held_cm if seen_cm >= self._held_cm else seen_cm    # less: seen anew
         self._held_cm = seen_cm
         if apex is not None and heading_deg is not None:
@@ -268,15 +332,43 @@ class UturnApproach:
             self._at = seen if self._at is None else (self._at[0] + APPROACH_GAIN * (seen[0] - self._at[0]),
                                                       self._at[1] + APPROACH_GAIN * (seen[1] - self._at[1]))
         x, y = self._at
-        # where the U-turn begins after going straight on, and its circle's center from there
-        self.center_cm = x + max(0.0, y - UTURN_TIP_CM) * math.sin(past) - self._radius_cm * math.cos(past)
+        self.center_cm = self._center(x, y, past)
+
+    def _begin_cm(self, past: float) -> float:
+        """How far ahead the tip is where the U-turn's lock must take hold: earlier for a nose past the road
+        (uturn_turn_by_nose), whose circle reaches as much deeper into the U-turn. past: past_deg in rad."""
+        return UTURN_TIP_CM + (self._radius_cm * math.sin(past) if self._by_nose else 0.0)
+
+    def _center(self, x: float, y: float, past: float) -> float:
+        """Where the U-turn begins after going straight on from (x, y), and its circle's center from there: how far it
+        lies beside the island's axis (cm, signs as center_cm). past: past_deg in rad."""
+        return x + max(0.0, y - self._begin_cm(past)) * math.sin(past) - self._radius_cm * math.cos(past)
 
     def _beside(self, apex: Tuple[float, float], past: float) -> Tuple[float, float]:
-        """The rear axle's place from the tip's: beside the island's axis and before its tip (cm)."""
+        """The rear axle's place from the tip's: beside the island's axis and before its tip (cm). apex is the tip as
+        the lens sees it (lateral, forward), past is past_deg in rad."""
         lateral, ahead = self.side * apex[0], apex[1] + self._back_cm
         return (lateral * math.cos(past) - ahead * math.sin(past), lateral * math.sin(past) + ahead * math.cos(past))
 
-    def fits(self) -> bool:
-        """End the turn now: the circle fits around the island, or the nose is as far past as it may be."""
-        return (self.ready and self.past_deg >= -APPROACH_SHORT_DEG
-                and (self.center_cm >= 0.0 or self.past_deg >= APPROACH_PAST_DEG))
+    def fits(self, still_deg: float = 0.0, swing_cm: float = 0.0) -> bool:
+        """End the turn now: the circle fits around the island, or the nose is as far past as it may be (or, with
+        uturn_turn_by_nose, the U-turn has to begin), once the car has turned still_deg more: it does that before it
+        answers. swing_cm: how far it drives while its wheels swing over from this lock (SWING_S).
+
+            too little was seen (ready): no
+            take the car still_deg on along this turn's circle
+            its nose is still more than APPROACH_SHORT_DEG short of the road's direction there: no
+            the U-turn's circle lies uturn_center_cm or more to the car's side of the island's axis: yes
+            or the nose is uturn_past_deg past the road's direction: yes
+            or, with uturn_turn_by_nose, the U-turn's lock must take hold by then (_begin_cm): yes
+        """
+        if not self.ready:
+            return False
+        past_deg, center, ahead = self.past_deg + still_deg, self.center_cm, self._at[1]
+        past = math.radians(past_deg)
+        if still_deg > 0:
+            was = math.radians(self.past_deg)
+            ahead -= self._turn_cm * (math.sin(past) - math.sin(was))
+            center = self._center(self._at[0] + self._turn_cm * (math.cos(was) - math.cos(past)), ahead, past)
+        late = self._by_nose and ahead <= self._begin_cm(past) + swing_cm
+        return past_deg >= -APPROACH_SHORT_DEG and (center >= self._wanted_cm or past_deg >= self._past_max_deg or late)

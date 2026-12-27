@@ -49,6 +49,7 @@ class CarLink:
         self.closed = False
 
     def start(self) -> "CarLink":
+        """Begin sending on a thread of its own; returns the link itself."""
         self._thread = threading.Thread(target=self._run, name="car-link", daemon=True)
         self._thread.start()
         return self
@@ -79,6 +80,7 @@ class CarLink:
                 self._sendto(build_packet(Command.stop()))
 
     def _sendto(self, packet: bytes) -> None:
+        """Send one packet; a network error is ignored, so that the sending goes on when the WiFi comes back."""
         try:
             self._sock.sendto(packet, self._address)
         except OSError:
@@ -97,6 +99,14 @@ class CarLink:
         self._sock.close()
 
     def _run(self) -> None:
+        """The sending thread: a packet every period (1 / rate_hz), and at once when send() sets another command.
+
+            until closed:
+                clear the "new command" flag
+                send the set command (pump: stop instead, if it was set more than watchdog_s ago)
+                sleep until the next packet is due, or until the flag is set
+
+        The flag is cleared before pump, so a command set while a packet goes out is not missed."""
         while not self.closed:
             self._new.clear()               # before pump: a command set from here on wakes the wait
             self.pump()
@@ -127,11 +137,13 @@ class CarCamera:
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> "CarCamera":
+        """Begin reading the stream on a thread of its own; returns the camera itself."""
         self._thread = threading.Thread(target=self._run, name="car-camera", daemon=True)
         self._thread.start()
         return self
 
     def latest(self) -> Optional[Frame]:
+        """The newest frame read, or None before the first one."""
         with self._lock:
             return self._latest
 
@@ -147,11 +159,13 @@ class CarCamera:
         return self._first.wait(timeout_s)
 
     def close(self) -> None:
+        """End the reading thread (waits at most 2 s); the thread releases the stream."""
         self._closed.set()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
     def _run(self) -> None:
+        """The reading thread: open the stream and read it; when it fails or ends, wait reopen_s and open it again."""
         while not self._closed.is_set():
             cap = None
             try:
@@ -166,6 +180,7 @@ class CarCamera:
             self._closed.wait(self._reopen_s)
 
     def _read_all(self, cap) -> None:
+        """Keep each frame as the newest one and wake those who wait, until closed or a read fails."""
         while not self._closed.is_set():
             ok, image = cap.read()
             if not ok:

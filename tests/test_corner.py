@@ -352,6 +352,20 @@ def test_stays_slow_through_a_frame_without_the_line():
     assert cmds[-1].speed > 40
 
 
+@pytest.mark.parametrize("ends", [False, True])
+def test_the_line_of_a_corner_that_was_turned_does_not_slow_the_road_after_it(ends):
+    # run 20261225_134705: 1.0-1.5 s more at the corner's speed after both right corners of each lap
+    p = traced_params(corner=True, speed_max=60.0, corner_speed=30.0, corner_min_s=0.5, corner_slow_ends=ends)
+    c, t = warm(p)
+    _, t = drive(c, [lane(corner_cm=p.corner_slow_cm - 2.0, side=1)] * 3 + [lane(corner_cm=13.0, side=1)], t)
+    _, t = drive(c, [lane(heading=0.0)] * int(p.corner_min_s / DT + 2), t)
+    assert not c.in_corner
+    cmds, t = drive(c, [lane()] * 20, t)
+    assert (cmds[-1].speed > 40) == ends
+    cmds, _ = drive(c, [lane(corner_cm=p.corner_slow_cm - 2.0, side=0)] * 5, t)
+    assert cmds[-1].speed <= p.corner_speed                      # the next corner's line does
+
+
 def test_turn_ends_with_the_road_a_little_to_the_outer_side():
     # turned enough, but on the inner side: the road is 7 cm out (right, in a left turn)
     p = traced_params(corner=True, speed_max=40.0, corner_done_out_cm=10.0)

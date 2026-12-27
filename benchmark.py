@@ -26,11 +26,13 @@ DEFAULT_SECONDS = 120.0     # the measured car is slow: a lap of the real mat ta
 
 
 def _fail(message: str) -> int:
+    """Print the error; returns the exit code 2."""
     print(f"error: {message}", file=sys.stderr)
     return 2
 
 
 def main(argv=None) -> int:
+    """The command line: race the defaults and the given parameter files, print the tables and save them."""
     ap = argparse.ArgumentParser(description="Compare driver parameter sets (simulator and videos).")
     ap.add_argument("--params", nargs="*", default=[], help="parameter JSON files to compare with the defaults")
     ap.add_argument("--videos", default=None, help="folder with the reference FPV videos")

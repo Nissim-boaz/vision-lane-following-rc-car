@@ -1,5 +1,5 @@
 import json, pytest
-from driver.params import Params, Calibration, load_params, save_params
+from driver.params import CAR_PARAMS, Params, Calibration, load_params, save_params
 
 def test_defaults_match_spec_examples():
     p = Params()
@@ -60,6 +60,11 @@ def test_steady_dashes_params_are_checked(tmp_path, key, value):
     path.write_text(json.dumps({key: value}), encoding="utf-8")
     with pytest.raises(ValueError):
         _load(path)
+
+
+@pytest.mark.parametrize("path", sorted(CAR_PARAMS.parent.glob("classic_*.json")), ids=lambda path: path.stem)
+def test_every_file_of_the_car_can_be_read(path):
+    assert load_params(path).speed_max > 0              # (a key that is no parameter raises)
 
 
 NEW_SCALE_MAX = 10.0   # since the 0xFF speed byte a set's top speed is ~7 % (old % x 24/119)
