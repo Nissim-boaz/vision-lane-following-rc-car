@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import os
 import time
+from functools import lru_cache
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -27,6 +28,7 @@ import pygame  # noqa: E402
 from core import car_specs  # noqa: E402
 from driver.lane import Confidence  # noqa: E402
 from driver.overlay import FAR_DOT, YELLOW, draw_on, draw_road  # noqa: E402
+from sim.phone import Phone  # noqa: E402
 from sim.picker import TrackPicker  # noqa: E402
 from sim.look import (ASPHALT, BASE_SIZE, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGHT_DARK, BUTTON_LIGHT_ON,  # noqa: E402
                       CURB, FONTS, INK, LANE, MIN_SIZE, MUTED, PANEL, PANEL_2, SUPERSAMPLE, WHITE, Hover,
@@ -628,8 +630,38 @@ def render(screen: pygame.Surface, session: Session, layout: Layout) -> None:
         _draw_menu(screen, session, layout)
 
 
+@lru_cache(maxsize=1)
+def _invitation(url: str, height: int) -> pygame.Surface:
+    """The panel that brings a phone to the page: a code to scan, and the address to type."""
+    u = height / 720
+    pygame.font.init()
+    code = cv2.copyMakeBorder(cv2.QRCodeEncoder.create().encode(url), 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=255)
+    cell = max(2, round(150 * u / len(code)))                    # whole pixels, so that a phone reads it
+    code = cv2.resize(code, None, fx=cell, fy=cell, interpolation=cv2.INTER_NEAREST)
+    side, m = len(code), round(12 * u)
+    lines = [pygame.font.SysFont(FONTS, round(size * u), bold=bold).render(text, True, color) for text, size, bold, color in (
+        ("Drive from your phone", 18, True, WHITE), ("on the same WiFi, scan or type", 14, False, MUTED),
+        (url.removeprefix("http://"), 15, True, LANE))]
+    width = max(side, *(line.get_width() for line in lines)) + 2 * m
+    panel = pygame.Surface((width, side + sum(line.get_height() for line in lines) + 3 * m), pygame.SRCALPHA)
+    round_rect(panel, PANEL, panel.get_rect(), round(10 * u))
+    panel.blit(_to_surface(cv2.cvtColor(code, cv2.COLOR_GRAY2BGR)), ((width - side) // 2, m))
+    y = side + 2 * m
+    for line in lines:
+        panel.blit(line, ((width - line.get_width()) // 2, y))
+        y += line.get_height()
+    return panel
+
+
+def _draw_invitation(screen: pygame.Surface, phone: Optional[Phone]) -> None:
+    """The panel for the phone in the lower right corner, while the page is served and no phone has it open."""
+    if phone is not None and not phone.connected:
+        panel, m = _invitation(phone.url, screen.get_height()), round(screen.get_height() / 60)
+        screen.blit(panel, panel.get_rect(bottomright=(screen.get_width() - m, screen.get_height() - m)))
+
+
 def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: pygame.Rect, dt: float,
-                may_skip: bool = False) -> bool:
+                may_skip: bool = False, phone: Optional[Phone] = None) -> bool:
     """One frame of the race: the events become session actions, then a tick and a draw.
     The race fills stage (16:9) and the rest of the window is plain bars; clicks and
     the mouse are moved into the stage's own coordinates. may_skip: nothing is drawn when the
@@ -640,6 +672,7 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
             a key: its action
             a left click inside the stage: what the layout finds there
             give the action to the session
+        the phone's buttons, the same way
         tick the session with the held keys
         move the hover animations
         may_skip and a newer frame waits: draw nothing
@@ -655,6 +688,8 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
             action = layout.click(session, (event.pos[0] - stage.left, event.pos[1] - stage.top))
         if action is not None:
             session.handle(action)
+    if phone is not None:
+        phone.update(session)
     session.tick(held_keys(pygame.key.get_pressed()))
     mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
     inside = mouse is not None and stage.collidepoint(mouse)
@@ -664,6 +699,7 @@ def _race_frame(screen: pygame.Surface, session, layout: Layout, events, stage: 
     if stage.size != screen.get_size():
         screen.fill(ASPHALT)
     render(screen.subsurface(stage), session, layout)
+    _draw_invitation(screen.subsurface(stage), phone)
     return True
 
 
@@ -719,7 +755,7 @@ class Window:
         return events
 
 
-def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
+def _drive(window: Window, session, max_frames: Optional[int] = None, phone: Optional[Phone] = None) -> None:
     """Run the session in the window until Quit, Main menu or max_frames, and close it. One with
     wait_frame (the car's) is driven on as soon as a frame arrives: a loop on a clock left each frame
     waiting for its next tick. While the driver drives, the next frame also goes before the
@@ -731,7 +767,8 @@ def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
             events = window.events()
             may_skip = (hasattr(session, "wait_frame") and session.driver_drives
                         and time.monotonic() - drawn < DRAW_MAX_GAP_S)
-            if _race_frame(window.screen, session, window.layout, events, window.stage, clock.get_time() / 1000, may_skip):
+            if _race_frame(window.screen, session, window.layout, events, window.stage, clock.get_time() / 1000, may_skip,
+                           phone):
                 pygame.display.flip()
                 drawn = time.monotonic()
             if hasattr(session, "wait_frame"):
@@ -744,11 +781,12 @@ def _drive(window: Window, session, max_frames: Optional[int] = None) -> None:
         session.close()
 
 
-def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None) -> None:
-    """Open the window and run the session in real time until Quit (or max_frames).
+def run_window(session: Session, size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None,
+               phone: Optional[Phone] = None) -> None:
+    """Open the window and run the session in real time until Quit (or max_frames). phone: the page that shows it too.
     No title and no track screen: this is the window of the real car (--car)."""
     try:
-        _drive(Window(size), session, max_frames)
+        _drive(Window(size), session, max_frames, phone)
     finally:
         session.close()                              # also when no window opened (closing twice is safe)
         pygame.quit()
@@ -758,12 +796,14 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
             size: Optional[Tuple[int, int]] = None, max_frames: Optional[int] = None,
             ask_file: Callable[[], Optional[str]] = ask_json_file, title: Optional[Title] = None,
             build_scene: Optional[Callable] = None,
-            ask_photo: Callable[[], Optional[str]] = ask_picture_file) -> Optional[Session]:
+            ask_photo: Callable[[], Optional[str]] = ask_picture_file,
+            phone: Optional[Phone] = None) -> Optional[Session]:
     """The program's window. With a title it opens on the title screen, whose TRACKS goes on to the
     track screen and whose LIVE drives the real car; ESC on the track screen and Main menu in both
     menus come back to it. Without one: the track screen while there is no race (or the race asked
     for it with T / Tracks), and the race otherwise. Choosing a track closes the old race
     and starts make_session(name). Runs until Quit (or max_frames); returns the last race.
+    phone: the page that shows the race, or the real car, on a phone.
 
         each frame:
             Quit was chosen in the race: stop
@@ -813,7 +853,7 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 if car is not None:
                     car.menu_items = with_main_menu(car.menu_items)
                     try:
-                        _drive(window, car)
+                        _drive(window, car, phone=phone)
                     except OSError as exc:
                         if not car.want_title:
                             raise
@@ -826,9 +866,14 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 if title.chosen is not None:
                     title.chosen, at_title = None, False
                 view.render(window.screen, dt)
+                if phone is not None:
+                    phone.update(None)
+                _draw_invitation(window.screen, phone)
                 fps = TITLE_FPS
             # --- the track screen
             elif session is None or session.want_tracks:
+                if phone is not None:
+                    phone.update(None)
                 for event in events:
                     if event.type == pygame.QUIT:
                         done = True
@@ -860,7 +905,7 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 fps = PICKER_FPS
             # --- the race
             else:
-                _race_frame(window.screen, session, window.layout, events, window.stage, dt)
+                _race_frame(window.screen, session, window.layout, events, window.stage, dt, phone=phone)
                 fps = session.fps
                 if session.want_title:
                     session.close()

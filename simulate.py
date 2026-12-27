@@ -7,6 +7,7 @@ The race broadcast window: watch the driver race on simulated tracks, or drive.
     python simulate.py --track "My favorite S"          # a saved track, by its title
     python simulate.py --track random:7 --record        # also save videos + CSV in output/
     python simulate.py --car                            # the real car (on the car's WiFi)
+    python simulate.py --phone                          # any of these, with a page for the phone (sim/phone.py)
 
 Keys: SPACE stop now, M auto/manual, W/S faster/slower (reverse below 0), A/D steer, R restart,
 T track screen, V record, P pause, ESC menu.
@@ -40,6 +41,7 @@ def main(argv=None) -> int:
 
         refuse arguments that do not go together
         load the driver's parameters; in the simulator, also check the track and the simulator's settings
+        --phone: serve the phone's page for as long as the window is open
         no --car:
             --track given: the race window, straight on that track
             else: the title screen, whose LIVE opens the real car with CAR_PARAMS, not with --params
@@ -57,6 +59,8 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=None, help="seed for the randomness (default 0)")
     ap.add_argument("--record", action="store_true", help="save original video, overlay video and CSV")
     ap.add_argument("--out-dir", default="output", help="where recordings go (default: output)")
+    ap.add_argument("--phone", action="store_true",
+                    help="also serve a page for a phone on the same WiFi: the picture, the laps, START and STOP")
     args = ap.parse_args(argv)
 
     if args.car and (args.track is not None or args.seed is not None or args.sim_params is not None):
@@ -66,6 +70,7 @@ def main(argv=None) -> int:
     seed = args.seed if args.seed is not None else 0
     if seed < 0:
         return _fail(f"--seed must be 0 or more, got {seed}")
+    sim = None
     try:
         params = load_params(args.params)
         if not args.car:
@@ -76,6 +81,17 @@ def main(argv=None) -> int:
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         return _fail(str(exc))
 
+    if not args.phone:
+        return _open(args, params, sim, seed)
+    from sim.phone import Phone
+    with Phone() as phone:
+        print(f"On the phone, on the same WiFi: {phone.url}")
+        return _open(args, params, sim, seed, phone)
+
+
+def _open(args, params, sim, seed: int, phone=None) -> int:
+    """Open the window that the checked command line asks for; returns the exit code. sim: the simulator's settings;
+    phone: the page (sim.phone.Phone) that shows the drive too."""
     from sim import broadcast                     # pygame only when the window opens
     from sim.car_session import CarSession, lens_for_car
     from sim.laps import LapWatch
@@ -102,7 +118,7 @@ def main(argv=None) -> int:
             return Session(name, sim, params, seed, args.out_dir, args.record)
 
         if args.track is not None:
-            broadcast.run_app(make_session, TrackPicker(), session=make_session(args.track))
+            broadcast.run_app(make_session, TrackPicker(), session=make_session(args.track), phone=phone)
             return 0
         from sim.title import LiveCar, Title
 
@@ -112,7 +128,7 @@ def main(argv=None) -> int:
             lens, note = lens_for_car()
             return car_session(camera, load_params(CAR_PARAMS), lens, note or f"Driver: {CAR_PARAMS.stem}")
 
-        broadcast.run_app(make_session, TrackPicker(), title=Title(LiveCar(CarCamera, live_session)))
+        broadcast.run_app(make_session, TrackPicker(), title=Title(LiveCar(CarCamera, live_session)), phone=phone)
         return 0
 
     lens, lens_note = lens_for_car()
@@ -122,7 +138,7 @@ def main(argv=None) -> int:
     try:
         if not camera.wait_first(FIRST_FRAME_WAIT_S):
             return _fail(f"no video from {RTSP_URL}. Is the computer on the car's WiFi?")
-        broadcast.run_window(car_session(camera, params, lens, lens_note, args.measure_camera))
+        broadcast.run_window(car_session(camera, params, lens, lens_note, args.measure_camera), phone=phone)
     finally:
         camera.close()
     return 0

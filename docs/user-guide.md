@@ -4,6 +4,7 @@
 - [Your own track](#your-own-track)
 - [A recorded video](#a-recorded-video)
 - [The real car](#the-real-car)
+- [On the phone](#on-the-phone)
 - [Settings files](#settings-files)
 
 Install once, with Python 3 (tested with 3.13): `pip install -r requirements.txt`.
@@ -159,6 +160,30 @@ press `C`.
 | Checksum | byte 14: XOR of bytes 9, 10 and 11 |
 
 `starter/beginner_car_control.py`, from [another repository](https://github.com/naomital/my-car-control) and unchanged, drives the car with the keyboard, without a driver.
+
+## On the phone
+
+```bash
+python simulate.py --phone                   # also with --car or --track
+```
+
+1. Connect the phone to the same WiFi as the computer. For the real car that is the car's WiFi.
+2. Scan the code in the corner of the window, or type the address under it. It ends with a number that is new each time, so only
+   someone who sees the window can drive.
+3. Choose a track, or **LIVE**, on the computer. From there on the phone can do the rest.
+
+| Button | |
+|---|---|
+| `START` | the computer drives (like `M`); after a race, a new one |
+| `STOP` | stop at once (like `SPACE`) |
+| `Record` | start or stop recording (like `V`) |
+| `Restart` | restart the race; on the real car, count the laps from 0 again (like `R`) |
+
+The keyboard works at the same time. When the phone loses the connection the page says so, and the car **drives on**: it is the computer
+that drives it. Keep someone near the keyboard.
+
+If the page does not open: Windows asks once whether Python may use the network, so allow it, for public networks too. On a car's
+WiFi without internet, turn off the phone's mobile data. Some WiFi networks do not let two devices talk to each other; there the page cannot work.
 
 ## Settings files
 

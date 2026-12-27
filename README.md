@@ -18,6 +18,7 @@ A computer watches the car's live video, finds the middle of the lane, and steer
 [Quick start](#quick-start) ·
 [The simulator](#the-simulator) ·
 [The real car](#the-real-car) ·
+[On the phone](#on-the-phone) ·
 [How it works](#how-it-works) ·
 [Testing](#training-benchmark-and-tests) ·
 [Documents](#documents)
@@ -38,6 +39,7 @@ turn it asks for. And the tightest turns are hardly wider than the car's own tur
 - a driver that turns each camera frame into a steering value and a speed
 - a simulator, as close as possible to the real car and its video, that runs the same driver
 - a window that connects the driver to the real car, shows what it sees, and records the drive
+- a web page that starts, stops and shows the drive on a phone
 - tools that tune the driver, compare versions of it, and measure the real car
 
 **Out of scope:** racing in reverse (the car backs up only to find a lost road), obstacles, other cars on the track, and a map of
@@ -53,7 +55,7 @@ On the real car, with the settings that the program uses:
 | Pink mat without U-turns | 7, never off the road | 10.8-12.0 s, so five laps in a minute |
 
 On 2026-12-24 a lap of the first mat still took 85 to 98 seconds. What made the car faster, more drives, and what limits it now:
-[results](docs/results.md). (The lap of 13.3 seconds in the clip at the top was a trial with faster settings, which are not used.)
+[results](docs/results.md).
 
 ## Quick start
 
@@ -85,6 +87,9 @@ python drive.py --video my_drive.mp4 --params params/classic_circle_step14.json
 
 # the real car, and record everything
 python simulate.py --car --record
+
+# with a page for the phone
+python simulate.py --phone
 ```
 
 ## The simulator
@@ -124,6 +129,17 @@ any time. Before the very first drive, follow [this short check](docs/user-guide
 **Every recorded drive** is saved in `output/`: the original video, the video with the overlay, and a CSV with
 `time, frame, wheel, speed, center_offset` for each frame.
 
+## On the phone
+
+<p align="center">
+  <img src="docs/images/phone.png" alt="The page on a phone: the live picture, the laps, and large START and STOP buttons" width="260">
+</p>
+
+Run `python simulate.py --phone` and scan the code in the corner of the window. There is nothing to install: it is a web page that the
+program serves itself. It shows the live picture with the lane center, the laps and their times, and has large buttons to start, stop,
+record and restart. It works in the simulator and with the real car, on a phone that is on the same WiFi as the computer
+([more](docs/user-guide.md#on-the-phone)).
+
 ## How it works
 
 ```
@@ -144,7 +160,7 @@ command leaves about 22 ms after the frame came in.
 |---|---|
 | `simulate.py`, `drive.py` | the window (simulator and real car), and the driver on a recorded video |
 | `driver/` | the driver: a frame in, wheel and speed out |
-| `sim/` | the simulator and the window |
+| `sim/` | the simulator, the window and the phone's page |
 | `core/` | the controls, the car's measurements, and the connection to the car |
 | `tune.py`, `benchmark.py`, `params/` | the parameter search, the comparison, and the settings files |
 | `tests/`, `tools/` | the tests, and helpers for measuring the real car |

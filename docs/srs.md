@@ -46,6 +46,7 @@ the track (the driver has to manage a track it has never seen).
 | F14 | Search the driver's parameters automatically, and compare sets of them on tracks the search did not see | `tests/sim/test_search.py`, `tests/sim/test_benchmark.py` |
 | F15 | One opening screen leads to the real car (LIVE) and to the simulated tracks (TRACKS) | `tests/sim/test_title.py`, `tests/sim/test_simulate_cli.py` |
 | F16 | Make a track of the simulator from a photo of a real board, taken from above | `tests/sim/test_photo_track.py`, `tests/sim/test_photo_import.py`, `tests/sim/test_photo_view.py` |
+| F17 | A page for a phone's browser: the live picture with the lane center, the laps, and buttons that start, stop, record and restart. In the simulator and on the real car | `tests/sim/test_phone.py` |
 
 ## 4. Safety requirements
 
@@ -74,6 +75,7 @@ The car stops by itself when
 - **Car:** video by RTSP (1280x720), commands by UDP. The packet's format is in the [user guide](user-guide.md#how-the-computer-talks-to-the-car).
 - **Files:** MP4 and CSV for recordings, JSON for the driver's parameters and for tracks, JPG or PNG for a photo of a board (its track keeps a PNG).
 - **Operator:** a window with the live picture and the keyboard. The keys are listed in the [user guide](user-guide.md#the-simulator).
+- **Phone:** a web page over HTTP on the local network, port 8000, at an address with a code that is new each time ([user guide](user-guide.md#on-the-phone)).
 
 ## 7. Assumptions and limits
 
