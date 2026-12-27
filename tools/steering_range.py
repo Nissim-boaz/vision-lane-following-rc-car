@@ -15,6 +15,7 @@ it. The value where they stop turning further is the real full lock.
 
 from __future__ import annotations
 
+import argparse
 import socket
 import sys
 import threading
@@ -87,6 +88,8 @@ class Sender:
 
 def main() -> None:
     """Step through STEPS, waiting for Enter at each; straight + stop is sent at the end, also after Ctrl+C."""
+    argparse.ArgumentParser(description="Turn the real car's front wheels step by step, the car in the air and the throttle "
+                                        "always at stop. It begins after Enter.").parse_args()       # for --help
     print("Lift the car first: its wheels must not touch anything.")
     input("Press Enter when the wheels are in the air (Ctrl+C to quit)... ")
     sender = Sender()

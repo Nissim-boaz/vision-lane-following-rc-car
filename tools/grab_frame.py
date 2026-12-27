@@ -11,7 +11,7 @@ Frames are saved at the camera's own size in output/calibration/.
 
 from __future__ import annotations
 
-import sys
+import argparse
 import time
 from pathlib import Path
 
@@ -22,8 +22,10 @@ OUT_DIR = Path(__file__).resolve().parents[1] / "output" / "calibration"
 
 
 def main() -> None:
-    """Show the camera's picture; SPACE saves the frame as a PNG (named after the first argument), ESC quits."""
-    name = sys.argv[1] if len(sys.argv) > 1 else "frame"
+    """Show the camera's picture; SPACE saves the frame as a PNG, ESC quits."""
+    ap = argparse.ArgumentParser(description="Save frames from the car's camera (nothing is sent to the car).")
+    ap.add_argument("name", nargs="?", default="frame", help="how the saved files' names begin (default: frame)")
+    name = ap.parse_args().name
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(RTSP_URL)
     if not cap.isOpened():

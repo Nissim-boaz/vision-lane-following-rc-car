@@ -8,6 +8,11 @@ video does not follow the commands).
 With --commands each frame has its own time from the CSV, as the driver on the car had; without it the frames come at the
 video's frame rate. A car's video up to 2026-12-25 says 20 a second, which is wrong (tools/true_times.py).
 
+Two versions of the driver, or two settings files, are compared frame by frame:
+
+    python -m tools.replay_stats --video ... --commands ... --params p.json --csv before.csv        # before a change
+    python -m tools.replay_stats --video ... --commands ... --params p.json --compare before.csv    # after it
+
 Prints the share of frames per confidence, the median curvature on frames that saw only the
 dashes, and the mean commanded speed (on those frames and on all frames).
 """
@@ -15,18 +20,19 @@ dashes, and the mean commanded speed (on those frames and on all frames).
 from __future__ import annotations
 
 import argparse
+import csv
 import itertools
 import math
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Union
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
 
 from core import car_specs
-from core.controls import Command
-from driver.camera import car_calibration, load_camera
+from core.controls import CSV_COLUMNS, Command, csv_row
+from driver.camera import camera_file_for, car_calibration, load_camera
 from driver.driver import Driver
 from driver.lane import Confidence
 from driver.params import Calibration, Params, load_params
@@ -40,12 +46,14 @@ def _mean(values) -> float:
 
 def replay_stats(frames: Iterable[np.ndarray], params: Params, fps: float,
                  camera: Optional[str] = None, commands: Optional[List[Command]] = None,
-                 calibration: Optional[Calibration] = None, times: Optional[Sequence[float]] = None) -> Dict[str, float]:
+                 calibration: Optional[Calibration] = None, times: Optional[Sequence[float]] = None,
+                 log: Optional[Callable[[dict], object]] = None) -> Dict[str, float]:
     """Run a fresh driver over the frames and summarize what it saw.
     times: when each frame was taken (s); without them the frames came at fps.
     commands: the recorded run's commands: they moved the car, so the driver's memory of the
     path (along_path) moves by them and not by what this driver would have done.
-    calibration: the camera the run drove with (from its camera file), else the named one."""
+    calibration: the camera the run drove with (from its camera file), else the named one.
+    log: called with the CSV row of each frame's command, as a recording has it."""
     driver = Driver(params, camera)
     if calibration is not None:
         driver.set_calibration(calibration)
@@ -60,6 +68,8 @@ def replay_stats(frames: Iterable[np.ndarray], params: Params, fps: float,
         n += 1
         counts[r.confidence] += 1
         speeds.append(r.command.speed)
+        if log is not None:
+            log(csv_row(t, i, r.command, r.center_offset))
         if r.confidence == Confidence.DASHES:
             dash_curv.append(r.lane.curvature)
             dash_speed.append(r.command.speed)
@@ -72,15 +82,20 @@ def replay_stats(frames: Iterable[np.ndarray], params: Params, fps: float,
     return stats
 
 
-def camera_file_for(video: Union[str, Path]) -> Optional[Path]:
-    """The camera file a car recording keeps next to its videos (car_X_camera.json), if any."""
-    video = Path(video)
-    stem = video.stem
-    for tail in ("_original", "_overlay"):
-        if stem.endswith(tail):
-            stem = stem[: -len(tail)]
-    path = video.with_name(f"{stem}_camera.json")
-    return path if path.exists() else None
+def compare(rows: Sequence[dict], before: Union[str, Path]) -> Tuple[int, str]:
+    """How many frames got another command than in an earlier replay of the same video (its --csv), and that in words."""
+    old = read_commands(before)
+    if len(old) != len(rows):
+        raise ValueError(f"{before} has {len(old)} frames and this replay {len(rows)}: not the same video")
+    changed = [(row, cmd) for row, cmd in zip(rows, old) if (row["wheel"], row["speed"]) != (cmd.wheel, cmd.speed)]
+    if not changed:
+        return 0, f"the same command in all {len(rows)} frames"
+    row, cmd = changed[0]
+    return len(changed), (f"another command in {len(changed)} of {len(rows)} frames, first in frame {row['frame']} at "
+                          f"{row['time']:.2f} s: wheel {cmd.wheel:.1f} -> {row['wheel']:.1f}, "
+                          f"speed {cmd.speed:.1f} -> {row['speed']:.1f}; at most "
+                          f"{max(abs(r['wheel'] - c.wheel) for r, c in changed):.1f} of the wheel and "
+                          f"{max(abs(r['speed'] - c.speed) for r, c in changed):.1f} of the speed")
 
 
 def _video_frames(path: str) -> Iterator[np.ndarray]:
@@ -97,7 +112,8 @@ def _video_frames(path: str) -> Iterator[np.ndarray]:
 
 
 def main(argv=None) -> int:
-    """The command line: replay a recording with its own times, commands and camera, and print the statistics."""
+    """The command line: replay a recording with its own times, commands and camera, and print the statistics.
+    Returns 1 when --compare found another command, 2 for a file that cannot be used."""
     ap = argparse.ArgumentParser(description="What the driver sees on a recorded video.")
     ap.add_argument("--video", required=True)
     ap.add_argument("--params", help="driver parameters (JSON); default: the built-in ones")
@@ -108,6 +124,8 @@ def main(argv=None) -> int:
                                        "of the path (along_path) moves by it")
     ap.add_argument("--camera-file", help="the run's camera (mount and lens); default: the car_X_camera.json "
                                           "next to the video, when there is one")
+    ap.add_argument("--csv", help="write each frame's command to this file, in the columns of a recording's CSV")
+    ap.add_argument("--compare", help="the --csv of an earlier replay of this video: say in how many frames the command changed")
     args = ap.parse_args(argv)
     cap = cv2.VideoCapture(args.video)
     if not cap.isOpened():
@@ -125,10 +143,25 @@ def main(argv=None) -> int:
         calibration = car_calibration(mount, lens)
         print(f"camera from {camera_file}: horizon row {mount.horizon_row:.1f}, yaw {mount.yaw_deg:+.2f} deg, "
               f"{'with' if lens else 'no'} lens")
-    stats = replay_stats(_video_frames(args.video), params, fps, args.camera, commands, calibration, times)
+    rows: List[dict] = []
+    stats = replay_stats(_video_frames(args.video), params, fps, args.camera, commands, calibration, times, rows.append)
     for key, value in stats.items():
         print(f"{key}: {value:.4f}" if isinstance(value, float) else f"{key}: {value}")
-    return 0
+    changed = 0
+    if args.compare:
+        try:
+            changed, words = compare(rows, args.compare)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"against {args.compare}: {words}")
+    if args.csv:
+        with open(args.csv, "w", newline="", encoding="utf-8") as f:
+            out = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
+            out.writeheader()
+            out.writerows(rows)
+        print(f"saved {args.csv}")
+    return 1 if changed else 0
 
 
 if __name__ == "__main__":

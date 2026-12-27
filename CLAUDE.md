@@ -23,7 +23,8 @@ python -m tools.replay_stats --video output/car_X_original.mp4 --params params/c
 
 `replay_stats` replays a car recording through the driver. Give it `--commands` (the recording's
 CSV): from it come the frames' own times, and what the car did. Without it the memory of the path
-(`along_path`) drifts, because it moves by the driver's own commands.
+(`along_path`) drifts, because it moves by the driver's own commands. `--csv` saves each frame's command, and `--compare` says in how
+many frames another version of the driver changes it.
 
 `python simulate.py --car` drives the **real car**: never run it yourself; the user runs it.
 Reading the camera stream alone (e.g. `tools/camera_latency.py`) is safe. Prefer short replays

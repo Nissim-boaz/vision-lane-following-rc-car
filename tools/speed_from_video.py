@@ -38,7 +38,7 @@ import numpy as np
 
 from core.controls import FRAME_HEIGHT, FRAME_WIDTH
 from driver.birdseye import BirdsEye
-from driver.camera import car_calibration, load_camera
+from driver.camera import camera_file_for, car_calibration, load_camera
 from driver.params import Calibration
 from driver.lines import line_mask
 from driver.params import Params, load_params
@@ -182,7 +182,6 @@ def responses(times: Sequence[float], commands: Sequence[float], shifts: Sequenc
 
 def calibration_for(video: str, camera_file: Optional[str], params: Params, camera: str):
     """(the calibration to see the recording through, a line saying where it came from)."""
-    from tools.replay_stats import camera_file_for
     path = camera_file or camera_file_for(video)
     if path:
         mount, lens = load_camera(path)

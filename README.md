@@ -49,15 +49,15 @@ On the real car, with the settings that the program uses:
 
 | Track | Laps in a row | Time per lap |
 |---|---|---|
-| Pink mat with two U-turns | 4, no line crossed ([film](https://drive.google.com/file/d/1rDTf67cNGVDBvmIA9KaOXbvBd09cHFPU/view?usp=sharing)) | 15.6-16.2 s |
+| Pink mat with two U-turns | 4, no line crossed ([film](https://drive.google.com/file/d/1rDTf67cNGVDBvmIA9KaOXbvBd09cHFPU/view?usp=sharing)) | 15.6-16.2 s, so almost four laps in a minute |
 | Pink mat without U-turns | 7, never off the road | 10.8-12.0 s, so five laps in a minute |
 
-The first clean laps, on 2026-12-24, took 85 to 98 seconds. What made the car faster, more drives, and what limits it now:
+On 2026-12-24 a lap of the first mat still took 85 to 98 seconds. What made the car faster, more drives, and what limits it now:
 [results](docs/results.md). (The lap of 13.3 seconds in the clip at the top was a trial with faster settings, which are not used.)
 
 ## Quick start
 
-You need Python 3. The simulator needs no car.
+You need Python 3 (tested with 3.13). The simulator needs no car.
 
 ```bash
 pip install -r requirements.txt
@@ -110,9 +110,10 @@ program [makes a track of the picture](docs/user-guide.md#your-own-track).
 
 A WLtoys 6401 with a WiFi camera.
 
-1. Connect the computer to the car's WiFi, and to its charger.
-2. Put the car on the road, so that the U-turns go to the right. That is its tighter side.
-3. Run `python simulate.py --car --record`. The car stands still until you press `M`.
+1. Once: install [GStreamer](https://gstreamer.freedesktop.org/), or at least FFmpeg. Without them the picture comes too late to drive fast.
+2. Connect the computer to the car's WiFi, and to its charger.
+3. Put the car on the road, so that the U-turns go to the right. That is its tighter side.
+4. Run `python simulate.py --car --record`. The car stands still until you press `M`.
 
 The window shows the live picture with the lane center, the wheel and the speed, the laps with their times, and how full the
 car's battery seems to be.
@@ -151,10 +152,10 @@ command leaves about 22 ms after the frame came in.
 ## Training, benchmark and tests
 
 ```bash
-# search the driver's parameters in the simulator
+# search the driver's parameters in the simulator (takes hours)
 python tune.py
 
-# compare settings on tracks that the search never saw
+# compare settings on tracks that the search never saw, or with --videos on recorded videos
 python benchmark.py --params params/classic_circle_step14.json
 
 # the tests (without -m also the full races)

@@ -1,6 +1,6 @@
 """
 The benchmark: parameter sets compared on scenarios the tuner never sees, in the
-simulator and (optionally) on the reference videos.
+simulator and (optionally) on recorded videos.
 
 Simulator groups: random A0 tracks random:2000..2019 (seed 0), the traced dark mat
 and white board with seeds 0..9, hand-drawn boards board:2000..2019 and narrow boards
@@ -24,8 +24,9 @@ from driver.params import Params
 from sim.scenarios import Scenario, Summary, run_scenario
 
 FIRST_BENCHMARK_TRACK = 2000
-REFERENCE_VIDEOS = (("2026110811243200.mp4", "dark_mat"), ("2026110811251900.mp4", "dark_mat"),
-                    ("2026110811270800.mp4", "dark_mat"), ("4.mp4", "white_board"))
+# four videos of other cars, driven by hand before this one was there: the camera angle of each (Params.calibration)
+REFERENCE_VIDEOS = {"2026110811243200.mp4": "dark_mat", "2026110811251900.mp4": "dark_mat",
+                    "2026110811270800.mp4": "dark_mat", "4.mp4": "white_board"}
 REAL_GROUPS = ("real_mat", "narrow")
 
 
@@ -78,24 +79,34 @@ def run_benchmark(param_sets: Dict[str, Params], groups: Dict[str, List[Scenario
 
 
 def video_shares(params: Params, folder: Path) -> Dict[str, Dict[str, float]]:
-    """Share of frames per confidence level on each reference video in folder."""
+    """Share of frames per confidence level on each video (.mp4) in folder, without the ones that have the overlay drawn on them.
+    The camera is the one that a car's recording keeps beside its video; REFERENCE_VIDEOS have their own, any other video the
+    default one."""
     import cv2
+    from driver.camera import camera_file_for, car_calibration, load_camera
     from driver.driver import Driver
-    missing = [name for name, _ in REFERENCE_VIDEOS if not (folder / name).exists()]
-    if missing:
-        raise FileNotFoundError(f"reference videos not found in {folder}: {', '.join(missing)}")
+    videos = sorted(p for p in folder.glob("*.mp4") if not p.stem.endswith("_overlay"))
+    if not videos:
+        raise FileNotFoundError(f"no videos (.mp4) in {folder}")
     out = {}
-    for name, camera in REFERENCE_VIDEOS:
-        cap = cv2.VideoCapture(str(folder / name))
+    for video in videos:
+        name = video.name
+        cap = cv2.VideoCapture(str(video))
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-        drv, counts, n = Driver(params, camera), Counter(), 0
+        drv, counts, n = Driver(params, REFERENCE_VIDEOS.get(name)), Counter(), 0
+        camera_file = camera_file_for(video)
+        if camera_file:
+            drv.set_calibration(car_calibration(*load_camera(camera_file)))
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
             counts[drv.step(frame, n / fps).confidence.name] += 1
             n += 1
-        out[name] = {k: counts[k] / max(n, 1) for k in ("BOTH_EDGES", "DASHES", "ONE_EDGE", "LOST")}
+        cap.release()
+        if n == 0:                                    # else a damaged file would count as a road that is never lost
+            raise ValueError(f"cannot read {video}")
+        out[name] = {k: counts[k] / n for k in ("BOTH_EDGES", "DASHES", "ONE_EDGE", "LOST")}
     return out
 
 
@@ -124,12 +135,13 @@ def markdown(results: Dict[str, Dict[str, List[Summary]]],
              videos: Optional[Dict[str, Dict[str, Dict[str, float]]]] = None,
              mode: str = "headless") -> str:
     """The benchmark tables as Markdown (one per simulator group, one for the videos)."""
-    lines = ["# Benchmark", "",
-             f"Scenarios the tuner never sees; effects on, camera as calibrated. {_INTRO[mode]} *Score*: "
-             "laps minus the penalties. *Lapped*: share of races that complete at least one lap. "
-             "*Exits per lap*: all the exits over all the laps driven. *Stuck*: share of races that "
-             "ended off the road.", ""]
     groups = list(next(iter(results.values())))
+    lines = ["# Benchmark", ""]
+    if groups:
+        lines += [f"Scenarios the tuner never sees; effects on, camera as calibrated. {_INTRO[mode]} *Score*: "
+                  "laps minus the penalties. *Lapped*: share of races that complete at least one lap. "
+                  "*Exits per lap*: all the exits over all the laps driven. *Stuck*: share of races that "
+                  "ended off the road.", ""]
     for g in groups:
         n = len(next(iter(results.values()))[g])
         lines += [f"## {g} ({n} races)", "",
@@ -145,12 +157,13 @@ def markdown(results: Dict[str, Dict[str, List[Summary]]],
                          f"{_fmt([x.mean_offset for x in s])} |")
         lines.append("")
     if videos:
-        lines += ["## Reference videos (share of frames)", "",
-                  "| Video | Parameters | BOTH_EDGES + DASHES | LOST |", "|---|---|---|---|"]
+        lines += ["## Videos (share of frames)", "",
+                  "| Video | Parameters | BOTH_EDGES + DASHES | ONE_EDGE | LOST |", "|---|---|---|---|---|"]
         names = list(videos)
         for video in next(iter(videos.values())):
             for name in names:
                 v = videos[name][video]
-                lines.append(f"| `{video}` | {name} | {(v['BOTH_EDGES'] + v['DASHES']) * 100:.0f}% | {v['LOST'] * 100:.0f}% |")
+                lines.append(f"| `{video}` | {name} | {(v['BOTH_EDGES'] + v['DASHES']) * 100:.0f}% | "
+                             f"{v['ONE_EDGE'] * 100:.0f}% | {v['LOST'] * 100:.0f}% |")
         lines.append("")
     return "\n".join(lines)

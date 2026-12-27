@@ -18,7 +18,7 @@ python -m pytest                    # everything, about 5-10 minutes
 python -m pytest -m "not slow"      # without the full races
 ```
 
-- 103 files, about 1400 test functions, 2088 tests with their parameters. None fails.
+- 103 files, about 1400 test functions, 2092 tests with their parameters. None fails.
 - Tests draw their own roads, so they need no video files, and the expected answer is known exactly: the lane center, the angle
   of a corner, the distance to a line.
 - A test is written before its fix, and must fail without it. For a fault from a real drive the test rebuilds that moment.
@@ -34,12 +34,16 @@ python -m pytest -m "not slow"      # without the full races
 ## 4: replays
 
 ```bash
-python -m tools.replay_stats --video output/car_X_original.mp4 --params params/<file>.json --commands output/car_X.csv
+# before a change of the driver
+python -m tools.replay_stats --video output/car_X_original.mp4 --params params/<file>.json --commands output/car_X.csv --csv before.csv
+# after it
+python -m tools.replay_stats --video output/car_X_original.mp4 --params params/<file>.json --commands output/car_X.csv --compare before.csv
 ```
 
 The recorded frames go through the driver, with the commands that the car really had. Two questions:
 
-- **Did anything change that should not?** The commands of the files that were already driven must stay the same, frame by frame.
+- **Did anything change that should not?** `--compare` says in how many frames the command is another one. For a settings file that was
+  already driven the answer has to be: in none.
 - **Does the new rule act where it should?** It is counted over all recordings. One rule of 2026-12-25, for example, had to leave
   all 658 full locks of 70 recordings as they were, and to end the one lock that went wrong in the simulator.
 

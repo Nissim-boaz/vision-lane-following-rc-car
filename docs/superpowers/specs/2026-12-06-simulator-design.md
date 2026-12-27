@@ -80,7 +80,7 @@ lets us develop and check the driver before the real car is available.
   about 30 s of CPU for the driver alone. Rendering must stay well below that, and the tuner
   runs races in parallel processes (the development laptop has 16 logical cores).
 - Video delay over WiFi is about 0.1 s or more (lane-following spec).
-- Source material (not in git; in the user's Downloads folder): a top-down photo of the
+- Source material (not in git): a top-down photo of the
   mat, `demo1.mp4` (third person,
   dark mat), `demo2.mp4` (third person, white board), and the four FPV videos. Claude traces
   the layouts from these by script, looking at the images; no tracing tool is built.
