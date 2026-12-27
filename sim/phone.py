@@ -41,7 +41,7 @@ FILES = {"": ("index.html", "text/html; charset=utf-8"), "style.css": ("style.cs
          "night_upright.webp": ("night_upright.webp", "image/webp"), "night_sideways.webp": ("night_sideways.webp", "image/webp")}
 PORT = 8000
 HOTSPOT_IP = "192.168.137.1"         # what Windows calls itself on its mobile hotspot
-BUTTONS = {"live", "tracks", "back", "card", "kind", "new", "menu", "item", "stop", "auto", "manual", "restart", "record",
+BUTTONS = {"live", "tracks", "back", "home", "card", "kind", "new", "menu", "item", "stop", "auto", "manual", "restart", "record",
            "view", "pause", "bump"}
 PICTURE_SIZE = (640, 360)
 PICTURE_FPS = 15.0          # the pictures share the WiFi card, and the computer, with the car's own video
@@ -145,14 +145,14 @@ class Phone:
             press_title(title, button)
         self._show(title_screen(title))
 
-    def update_tracks(self, picker, home: bool) -> bool:
-        """Once a frame of the track screen, the same. home: there is a screen to go back to. Returns True when the phone
-        goes back there."""
-        back = False
+    def update_tracks(self, picker, race: bool, home: bool) -> Optional[str]:
+        """Once a frame of the track screen, the same. race: one waits to go on; home: there is a title screen. Returns where
+        the phone goes: "back" to that race, "home" to the title, else None."""
+        go = None
         for button, i in self._take_taps():
-            back = press_tracks(picker, button, i) or back
-        self._show(*self._cards.screen(picker, home, draw=self.connected))
-        return back and home
+            go = press_tracks(picker, button, i) or go
+        self._show(*self._cards.screen(picker, race, home, draw=self.connected))
+        return go if (go == "back" and race) or (go == "home" and home) else None
 
     def update_drive(self, session) -> Held:
         """Once a frame of a drive, the same. Returns the driving keys that fingers hold on the phone. When the phone goes

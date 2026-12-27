@@ -137,7 +137,8 @@ any time. Before the very first drive, follow [this short check](docs/user-guide
 
 Run `python simulate.py --phone` and scan the code on the title screen. There is nothing to install: it is a web page that the program
 serves itself. It opens with the same start lights, and everything can be done from it: choose LIVE or a track, watch the drive on the
-whole screen, switch between Auto and Manual, steer with two thumbs, and stop. The phone has to be on the same network as the computer.
+whole screen, switch between Auto and Manual, steer with two thumbs, and stop. The phone has to be on the same network as the computer; the
+simulator needs no car.
 The car's WiFi takes one device only, so with the real car the phone joins the computer's own hotspot ([more](docs/user-guide.md#on-the-phone)).
 
 ## How it works

@@ -67,7 +67,9 @@ h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
 /* --- the tracks ------------------------------------------------------------------------------ */
 #tracks { flex-direction: column; background: var(--asphalt); padding: var(--over) var(--right) 0 var(--left); }
 #tracks header { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
-#home { width: 44px; height: 44px; }
+#tracks header button { height: 44px; padding: 0 14px; white-space: nowrap; }
+#tracks header [hidden] { display: none; }
+#to_race { margin-left: auto; }
 #note { color: var(--lane); }
 #note:not(:empty) { padding-bottom: 10px; }
 #cards {
@@ -161,6 +163,11 @@ h1 img:first-child { width: 66%; margin: 0 0 1.5% 1.5%; }
 #lost { position: fixed; z-index: 10; left: 50%; top: calc(var(--over) + 46px); transform: translateX(-50%); display: none; padding: 9px 16px; border-radius: 9px; background: var(--curb); white-space: nowrap; }
 .offline #lost { display: block; }
 
+@media (orientation: portrait) {
+  #tracks header { flex-wrap: wrap; }
+  #to_race { order: 1; }                    /* beside Main menu, and the heading under them */
+  #tracks header:has(#to_race:not([hidden])) h2 { order: 2; width: 100%; }
+}
 @media (orientation: portrait) and (max-height: 720px) {     /* a small phone, or the browser's own bars take the room */
   #map { width: 36vw; }
   #tools button { height: 40px; }

@@ -790,8 +790,8 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
             ask_photo: Callable[[], Optional[str]] = ask_picture_file,
             phone: Optional[Phone] = None) -> Optional[Session]:
     """The program's window. With a title it opens on the title screen, whose TRACKS goes on to the
-    track screen and whose LIVE drives the real car; ESC on the track screen and Main menu in both
-    menus come back to it. Without one: the track screen while there is no race (or the race asked
+    track screen and whose LIVE drives the real car; Main menu, on the track screen and in both menus,
+    comes back to it, and so does ESC on the track screen when no race waits. Without one: the track screen while there is no race (or the race asked
     for it with T / Tracks), and the race otherwise. Choosing a track closes the old race
     and starts make_session(name). Runs until Quit (or max_frames); returns the last race.
     phone: the page that shows the race, or the real car, on a phone.
@@ -804,7 +804,7 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 the car's first picture arrived: drive it (its own loop) until Quit or Main menu
                 TRACKS chosen: leave the title
             else, no race or the race asked for the track screen:
-                "back": to the race, else to the title, else stop
+                "back": to the race, else to the title, else stop; "home": close the race and show the title
                 a track chosen: close the old race and start the new one; a failure is said on the screen
                 else draw the track screen
             else:
@@ -864,13 +864,17 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 fps = TITLE_FPS
             # --- the track screen
             elif session is None or session.want_tracks:
-                back = phone is not None and phone.update_tracks(picker, session is not None or title is not None)
+                picker_layout.home = title is not None
+                go = phone.update_tracks(picker, session is not None, title is not None) if phone is not None else None
                 for event in events:
                     if event.type == pygame.QUIT:
                         done = True
-                    elif picker_input.handle(event) == "back":
-                        back = True
-                if back:
+                    else:
+                        go = picker_input.handle(event) or go
+                if go == "home" and session is not None:
+                    session.close()                        # like Main menu in the race
+                    session = None
+                if go is not None:
                     if session is not None:
                         session.want_tracks = False
                     elif title is not None:

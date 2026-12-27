@@ -72,9 +72,9 @@ class TrackCards:
         facts = track_facts(track, warnings) if track is not None else (warnings[0] if warnings else "")
         return f"card{self._count}", facts, picture
 
-    def screen(self, picker: TrackPicker, home: bool, draw: bool) -> Tuple[dict, List[Picture]]:
-        """What the page shows, and the pictures that are ready. home: there is a screen to go back to; draw: a phone is
-        looking, so make the next picture that is missing."""
+    def screen(self, picker: TrackPicker, race: bool, home: bool, draw: bool) -> Tuple[dict, List[Picture]]:
+        """What the page shows, and the pictures that are ready. race: one waits to go on; home: there is a title screen;
+        draw: a phone is looking, so make the next picture that is missing."""
         cards, pictures, made = [], [], {}
         for i, card in enumerate(picker.cards):
             if card.kind in ADDING:             # these ask for a file, which is on the computer
@@ -91,14 +91,14 @@ class TrackCards:
         self._made = {key: card for key, card in made.items() if card[0]}
         busy = picker.photo is not None or picker.naming is not None or picker.confirm_delete is not None
         return {"screen": "tracks", "cards": cards, "kinds": [name for name, _ in RANDOM_KINDS], "kind": picker.random_kind,
-                "message": picker.message, "busy": busy, "home": home}, pictures
+                "message": picker.message, "busy": busy, "race": race, "home": home}, pictures
 
 
-def press_tracks(picker: TrackPicker, button: str, i: int) -> bool:
-    """card: race on card i; kind: what Random draws; new: another random track. Returns True for "back", which is the
-    window's to do. Nothing works while a photo or a question is open on the computer."""
+def press_tracks(picker: TrackPicker, button: str, i: int) -> Optional[str]:
+    """card: race on card i; kind: what Random draws; new: another random track. Returns "back" (to the race) and "home" (to
+    the title), which are the window's to do. Nothing works while a photo or a question is open on the computer."""
     if picker.photo is not None or picker.naming is not None or picker.confirm_delete is not None:
-        return False
+        return None
     if button == "card" and 0 <= i < len(picker.cards):
         picker.select(i)
         picker.race()
@@ -106,7 +106,7 @@ def press_tracks(picker: TrackPicker, button: str, i: int) -> bool:
         picker.set_kind(i)
     elif button == "new":
         picker.new_random()
-    return button == "back"
+    return button if button in ("back", "home") else None
 
 
 # --- the drive ------------------------------------------------------------------------------

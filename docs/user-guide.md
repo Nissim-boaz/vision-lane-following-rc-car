@@ -19,7 +19,8 @@ Install once, with Python 3 (tested with 3.13): `pip install -r requirements.txt
 </p>
 
 **TRACKS** shows a card for each track: the four boards the real car drives on, some made-up ones, and your own. `New` on the
-card `Random` draws another track, and `Save...` keeps it. Click a card and press `Race >`.
+card `Random` draws another track, and `Save...` keeps it. Click a card and press `Race >`. `Main menu` goes back to the
+title screen, and `ESC` to the race that waits, if there is one.
 
 In a race the simulated camera fills the window, with the lane center in yellow. Above it are the laps, the best lap and how
 often the car left the road. Leaving it costs 0.25 laps. The driver has 5 seconds to come back, then the car is put back on
@@ -168,7 +169,8 @@ python simulate.py --phone                   # also with --car or --track
 ```
 
 1. Bring the phone and the computer to one network.
-   - **The simulator:** the same WiFi.
+   - **The simulator:** any WiFi that both are on, or the computer's own `Mobile hotspot`. The car is not needed: the simulator runs on
+     the computer, and the phone shows and controls it.
    - **The real car:** its WiFi takes one device only, and that is the computer. So connect the computer to the car, turn on
      `Mobile hotspot` in the settings of Windows, and connect the phone to that. If Windows refuses, connect the phone with a cable and
      turn on its USB tethering.

@@ -27,6 +27,7 @@ from sim.look import (ASPHALT, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGHT_DARK, BUT
 from sim.draw import render_texture  # noqa: E402
 from sim.photo_view import PhotoLayout, photo_event, render_photo  # noqa: E402
 from sim.picker import COLUMNS, RANDOM_KINDS, Card, TrackPicker  # noqa: E402
+from sim.session import MAIN_MENU  # noqa: E402
 from sim.track import Track, load_track  # noqa: E402
 from sim.widgets import draw_button, draw_text, fit_text, to_surface, track_facts  # noqa: E402
 
@@ -136,6 +137,8 @@ class PickerLayout:
         self.cards_hover, self.buttons_hover = Hover(), Hover()
         m = round(16 * u)
         self.race_button = pygame.Rect(w - m - round(170 * u), m, round(170 * u), round(44 * u))
+        self.home_button = pygame.Rect(m, m, round(130 * u), round(44 * u))
+        self.home = False                           # there is a title screen to go back to: the button is shown
         top = self.race_button.bottom + m
         self.grid = pygame.Rect(m, top, w - 2 * m, h - top - round(44 * u))
         self.gap = round(16 * u)
@@ -232,7 +235,7 @@ class PickerLayout:
 
     def hit(self, picker: TrackPicker, pos: Tuple[int, int]) -> Optional[Tuple[str, int]]:
         """What a left click at pos hits: ("card", i), ("kind", k), ("new", i), ("save", i),
-        ("delete", i), ("photo", i), ("add", i), ("race", -1), ("yes", -1), ("no", -1) or None."""
+        ("delete", i), ("photo", i), ("add", i), ("race", -1), ("home", -1), ("yes", -1), ("no", -1) or None."""
         if picker.naming is not None:
             return None
         if picker.confirm_delete is not None:
@@ -241,6 +244,8 @@ class PickerLayout:
             return ("no", -1) if self.no_button.collidepoint(pos) else None
         if self.race_button.collidepoint(pos):
             return ("race", -1)
+        if self.home and self.home_button.collidepoint(pos):
+            return ("home", -1)
         if not self.grid.collidepoint(pos):
             return None
         for i, card in enumerate(picker.cards):
@@ -286,8 +291,8 @@ def ask_picture_file() -> Optional[str]:
 
 
 class PickerInput:
-    """Turns pygame events into calls on the picker. handle() returns "back" for ESC on
-    the plain screen (the window goes back to the race, or quits)."""
+    """Turns pygame events into calls on the picker. handle() returns "back" for ESC on the plain screen (the window
+    goes back to the race, or else to the title, or quits), and "home" for its button (straight to the title)."""
 
     def __init__(self, picker: TrackPicker, layout: PickerLayout,
                  ask_file: Callable[[], Optional[str]] = ask_json_file,
@@ -302,7 +307,7 @@ class PickerInput:
             a name is being typed: letters, Backspace, Enter saves, ESC cancels
             a track is about to be deleted: Enter or Y or the button deletes it, ESC or N or the other button keeps it
             else the cards: the arrows and a click choose, Enter opens, Delete asks, the wheel scrolls
-            ESC on the cards: "back", for the window to do
+            ESC on the cards: "back", and the Main menu button: "home", for the window to do
         """
         p, layout = self.picker, self.layout
         if p.photo is not None:
@@ -352,7 +357,7 @@ class PickerInput:
         elif event.type == pygame.MOUSEWHEEL:
             layout.scroll_by(-event.y * round(60 * layout.u), len(p.cards))
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            self._click(event.pos)
+            return self._click(event.pos)
         return None
 
     def _activate(self, i: int) -> None:
@@ -373,14 +378,16 @@ class PickerInput:
             self.picker.add_file(path)
         self.layout.scroll_to(self.picker.selected)
 
-    def _click(self, pos) -> None:
-        """Do what a left click hits (PickerLayout.hit). A second click on the same card within DOUBLE_CLICK_MS
-        starts the race on it."""
+    def _click(self, pos) -> Optional[str]:
+        """Do what a left click hits (PickerLayout.hit); "home" is the window's to do. A second click on the same card
+        within DOUBLE_CLICK_MS starts the race on it."""
         p = self.picker
         what = self.layout.hit(p, pos)
         if what is None:
-            return
+            return None
         kind, i = what
+        if kind == "home":
+            return kind
         now = pygame.time.get_ticks()
         last_t, last_i = self._last_click
         double = kind == "card" and last_i == i and now - last_t <= DOUBLE_CLICK_MS
@@ -404,6 +411,7 @@ class PickerInput:
             p.ask_delete(i)
         elif kind in ADDING:
             self._add(i)
+        return None
 
 
 # --- drawing ------------------------------------------------------------------------------
@@ -522,8 +530,11 @@ def render_picker(screen: pygame.Surface, picker: TrackPicker, layout: PickerLay
         screen.blit(shadow(r.size, round(12 * u), blur), (r.left - blur, r.top - blur + round(4 * u)))
         screen.blit(invitation(layout.invitation, u, r.size), r)
     screen.set_clip(None)
-    draw_text(screen, layout.title_font, "Choose a track", WHITE,
-          midleft=(layout.grid.left, layout.race_button.centery))
+    left = layout.grid.left
+    if layout.home:
+        draw_button(screen, layout, layout.home_button, MAIN_MENU, key=("home", -1))
+        left = layout.home_button.right + round(18 * u)
+    draw_text(screen, layout.title_font, "Choose a track", WHITE, midleft=(left, layout.race_button.centery))
     can_race = picker.cards[picker.selected].kind not in ADDING
     t = layout.buttons_hover.value(("race", -1))
     race = layout.race_button.move(0, -round(BUTTON_LIFT * u * t))

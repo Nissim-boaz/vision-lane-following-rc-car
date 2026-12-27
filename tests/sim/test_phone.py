@@ -111,10 +111,10 @@ class _NoCar:
 
 def test_the_tracks_on_the_phone(phone, tmp_path):
     picker = TrackPicker(folder=tmp_path)
-    phone.update_tracks(picker, home=True)
+    phone.update_tracks(picker, race=False, home=True)
     assert all(card["picture"] is None for card in state(phone)["cards"])     # nobody looked: no time spent on pictures
     for n in (1, 2):
-        phone.update_tracks(picker, home=True)
+        phone.update_tracks(picker, race=False, home=True)
         cards = state(phone)["cards"]
         assert sum(card["picture"] is not None for card in cards) == n         # one in each frame
     assert [c["title"] for c in cards[:2]] == ["Real mat", "Real mat 2"] and cards[-1]["random"]
@@ -122,20 +122,20 @@ def test_the_tracks_on_the_phone(phone, tmp_path):
     seed = picker.random_seed
     post(phone, "tap/kind/1")
     post(phone, "tap/new")
-    assert not phone.update_tracks(picker, home=True)
+    assert not phone.update_tracks(picker, race=False, home=True)
     assert picker.random_kind == 1 and picker.random_seed != seed and state(phone)["kinds"][1] == RANDOM_KINDS[1][0]
-    post(phone, "tap/back")
-    assert phone.update_tracks(picker, home=True)
-    post(phone, "tap/back")
-    assert not phone.update_tracks(picker, home=False)                 # nowhere to go: the window is not closed from here
+    for button, race, home, goes in (("home", True, True, "home"), ("back", True, True, "back"),
+                                     ("back", False, True, None), ("home", True, False, None)):      # nowhere to go
+        post(phone, f"tap/{button}")
+        assert phone.update_tracks(picker, race, home) == goes
     picker.begin_save()                                                # a name is being typed on the computer
     post(phone, "tap/card/1")
-    phone.update_tracks(picker, home=True)
+    phone.update_tracks(picker, race=False, home=True)
     assert picker.chosen is None and state(phone)["busy"]
     picker.cancel()
     post(phone, "tap/card/99")
     post(phone, "tap/card/1")
-    phone.update_tracks(picker, home=True)
+    phone.update_tracks(picker, race=False, home=True)
     assert picker.chosen == "real_mat2"
 
 
@@ -329,12 +329,16 @@ def test_auto_after_the_race_is_a_new_race():
 # --- the code on the window ------------------------------------------------------------------------------
 
 def codes(monkeypatch, run, part=np.s_[:, :]):
-    """What a phone reads in each picture that the window shows during run(), when it is held before this part of it."""
+    """What a phone reads in each picture that the window shows during run(), when it is held before this part of it.
+    OpenCV misses up to a quarter of the codes at one size (120 perfect ones, 2026-12-28), so it looks at a few."""
+    read = lambda picture: cv2.QRCodeDetector().detectAndDecode(picture)[0]
     seen = []
 
     def flip():
         picture = pygame.surfarray.array3d(pygame.display.get_surface()).transpose(1, 0, 2)[:, :, ::-1]
-        seen.append(cv2.QRCodeDetector().detectAndDecode(np.ascontiguousarray(picture[part]))[0])
+        part_of_it = np.ascontiguousarray(picture[part])
+        sizes = (cv2.resize(part_of_it, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) for k in (1, 0.75, 1.3, 1.6, 2))
+        seen.append(next(filter(None, map(read, sizes)), ""))
 
     monkeypatch.setattr(pygame.display, "flip", flip)
     run()

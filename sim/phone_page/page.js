@@ -55,9 +55,10 @@ const show = {
     put("message", message ?? (waiting ? "Tap to stop waiting" : ""));
   },
 
-  tracks({cards, kinds, kind, message, busy, home}) {
+  tracks({cards, kinds, kind, message, busy, race, home}) {
     $("tracks").classList.toggle("busy", busy);
     $("home").hidden = !home;
+    $("to_race").hidden = !race;
     put("note", busy ? "Finish on the computer what is open there" : message ?? "");
     fill("cards", [cards, kind], () => cards.map(card => make("div", {className: "card"},
       make("button", {on: `card/${card.i}`},
