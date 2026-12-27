@@ -452,12 +452,12 @@ def test_a_held_turn_keeps_counting_its_angle():
     assert hold.update(driving_state(Confidence.ONE_EDGE, 6, 20.0, 1, False), 0.04).text.endswith("20\u00b0")
 
 
-@pytest.mark.parametrize("speed, top, lock, end", [
-    (6.0, 7.06, None, 10), (0.0, 7.06, None, 10), (26.0, 7.06, None, 30), (-30.0, 7.06, None, 30),
-    (5.0, 7.06, 15.0, 15), (60.0, 100.0, None, 100), (0.0, 10.0, None, 10), (0.0, 45.0, None, 50),
+@pytest.mark.parametrize("speed, top, end", [
+    (6.0, 7.06, 10), (0.0, 7.06, 10), (26.0, 7.06, 30), (-30.0, 7.06, 30), (5.0, 14.12, 15), (60.0, 100.0, 100),
+    (0.0, 10.0, 10), (0.0, 45.0, 50),
 ])
-def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, lock, end):
-    assert gauge_end(speed, top, lock) == end
+def test_gauge_arc_ends_just_above_the_speeds_in_use(speed, top, end):
+    assert gauge_end(speed, top) == end
 
 
 def test_speed_line_is_the_measured_speed():
@@ -552,18 +552,14 @@ def test_the_cars_view_takes_the_maps_corner():
     assert rect.topright == layout.map_box.topright
 
 
-def test_two_digits_typed_quickly_lock_that_speed():
-    from sim.broadcast import SpeedTyping
-    k = SpeedTyping()
-    assert k.key(1, 10.0) == 10.0               # one digit: 10 % at once, as before
-    assert k.key(5, 10.4) == 15.0               # a second within a second: 15 %
-    assert k.key(0, 20.0) == 100.0
-    assert k.key(7, 20.5) == 7.0                # 0 then 7: 7 %
-    assert k.key(3, 22.0) == 30.0               # after a pause: a new number
-    assert k.key(2, 22.3) == 32.0
-    assert k.key(4, 22.6) == 40.0               # a third digit starts again
-    assert k.key(1, 30.0) == 10.0
-    assert k.key(0, 30.3) is None               # 1 0 = 10 %: kept, not locked again (that unlocks)
+def test_the_menu_lists_only_the_keys_that_do_something_in_its_window():
+    from sim.broadcast import key_help
+    keys = lambda s: [key for key, _ in key_help(s)]
+    race, car = Session(sim=FAST), setup()[0]
+    assert keys(race) == ["SPACE", "M", "W / S", "A / D", "R", "T", "V", "I", "P", "B", "ESC"]
+    assert keys(car) == [k for k in keys(race) if k not in ("T", "B")]          # no track screen, nothing to bump
+    car.measure_camera = True
+    assert keys(car)[-2:] == ["C", "ESC"]
 
 
 def _car_window(monkeypatch, gap_s, n_frames):

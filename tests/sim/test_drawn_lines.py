@@ -150,3 +150,15 @@ def test_surfaces_scale_the_table_and_unknown_ones_are_refused():
     assert lock == pytest.approx(car_specs.speed_cm_s(6.05, "mat") * car_specs.MAT_FULL_LOCK_SHARE[0])
     with pytest.raises(ValueError, match="ice"):
         car_specs.speed_cm_s(5.0, "ice")
+
+
+def test_a_photo_of_the_sheet_is_drawn_instead_of_paper_and_lines():
+    t = oval_track(sheet_cm=(80.0, 40.0), width_cm=10.0)
+    t.picture = np.zeros((400, 800, 3), np.uint8)
+    t.picture[:, :400], t.picture[:, 400:] = (0, 200, 0), (0, 0, 200)
+    tex = render_texture(t, ppc=4.0)
+    at = lambda x, y: tuple(tex.image[tuple(np.round(tex.world_to_px(np.array([x, y]))).astype(int)[::-1])])
+    assert at(5, 5) == at(35, 35) == (0, 200, 0) and at(45, 5) == at(75, 35) == (0, 0, 200)
+    plain = render_texture(oval_track(sheet_cm=(80.0, 40.0), width_cm=10.0), ppc=4.0)
+    assert at(-5, -5) == tuple(plain.image[tuple(np.round(plain.world_to_px(np.array([-5, -5]))).astype(int)[::-1])])
+    assert tex.sheet_bgr is not None and tex.sheet_cm == (80.0, 40.0)

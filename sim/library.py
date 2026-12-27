@@ -1,7 +1,8 @@
 """
 Saved tracks: one JSON file per track in tracks/ at the project root, in the same
 format as the traced tracks (sim/tracks/*.json). The file's "name" is the title the
-user chose, in any language.
+user chose, in any language. A track made from a photo has its picture beside it, a .png
+with the same file name.
 
     path = save(load_track("random:7"), "My favorite S")
     track, warnings = load(path)
@@ -28,6 +29,7 @@ from sim.generate import check_track
 from sim.track import Track, tightest_turn_cm
 
 TRACKS_HOME = Path(__file__).resolve().parents[1] / "tracks"
+MAX_TITLE = 40              # letters in a track's title
 _FORBIDDEN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 PathLike = Union[str, Path]
@@ -72,7 +74,7 @@ def save(track: Track, title: str, folder: PathLike = TRACKS_HOME) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = base = slug(title)
     n = 1
-    while (folder / f"{stem}.json").exists():
+    while (folder / f"{stem}.json").exists() or (folder / f"{stem}.png").exists():
         n += 1
         stem = f"{base}_{n}"
     named = copy.copy(track)
@@ -87,6 +89,7 @@ MAX_SHEET_CM = 2000.0
 
 
 def _number(v) -> bool:
+    """Whether a value from a file is a real number (not true or false, nor infinite)."""
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
@@ -121,10 +124,18 @@ def _field_problem(d) -> Optional[str]:
         return "line_cm must be more than 0 and less than the road width"
     if not isinstance(d.get("center_line", True), bool):
         return "center_line must be true or false"
+    if "picture" in d and not _beside(d["picture"]):
+        return "picture must be the name of a .png file beside the track"
     return _drawn_problem(d)
 
 
+def _beside(name) -> bool:
+    """Whether this is a .png file's plain name: a track file must not lead to files elsewhere."""
+    return isinstance(name, str) and name.lower().endswith(".png") and not _FORBIDDEN.search(name)
+
+
 def _points(v, least: int) -> bool:
+    """Whether v is a list of at least so many points [x, y]."""
     return isinstance(v, list) and len(v) >= least and all(
         isinstance(q, list) and len(q) == 2 and all(_number(c) for c in q) for q in v)
 
@@ -150,7 +161,8 @@ def load(path: PathLike) -> Tuple[Track, List[str]]:
     """Read and check a track file: the track and its warnings, or TrackFileError."""
     path = Path(path)
     try:
-        problem = _field_problem(json.loads(path.read_text(encoding="utf-8")))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        problem = _field_problem(data)
         if problem:
             raise TrackFileError(f"{path.name}: {problem}")
         track = Track.from_json(path)
@@ -164,19 +176,27 @@ def load(path: PathLike) -> Tuple[Track, List[str]]:
         raise
     except (OSError, ValueError, TypeError, IndexError) as exc:
         raise TrackFileError(f"{path.name}: not a track file ({exc})") from None
+    warnings = check(track, path.name)
+    if track.picture is None and "picture" in data:
+        warnings.append(f"its picture {data['picture']} is missing")
+    return track, warnings
+
+
+def check(track: Track, name: str) -> List[str]:
+    """What the user should know about a track that can be driven; TrackFileError, which starts with name, if it cannot."""
     # a crossing: two parts of the center line closer than half a road (neighbouring arms
     # that share an edge line, as on the dark mat, are allowed)
     try:
         problems = check_track(track, min_radius_cm=0.1, gap_cm=-0.5 * float(track.widths.max()), margin_cm=0.0)
     except (ValueError, TypeError, IndexError, FloatingPointError) as exc:
-        raise TrackFileError(f"{path.name}: not a track file ({exc})") from None
+        raise TrackFileError(f"{name}: not a track file ({exc})") from None
     if problems:
-        raise TrackFileError(f"{path.name}: {'; '.join(problems)}")
+        raise TrackFileError(f"{name}: {'; '.join(problems)}")
     warnings = []
     tightest = tightest_turn_cm(track)
     if tightest < car_specs.MIN_TURN_RADIUS_CM:
         warnings.append(f"tight turn: {tightest:.1f} cm")
-    return track, warnings
+    return warnings
 
 
 def import_file(path: PathLike, folder: PathLike = TRACKS_HOME) -> Tuple[Path, List[str]]:
@@ -187,4 +207,12 @@ def import_file(path: PathLike, folder: PathLike = TRACKS_HOME) -> Tuple[Path, L
 
 
 def delete(path: PathLike) -> None:
-    Path(path).unlink(missing_ok=True)
+    """Remove a saved track, and its picture if its file names one."""
+    path = Path(path)
+    try:
+        picture = json.loads(path.read_text(encoding="utf-8")).get("picture")
+    except (OSError, ValueError, AttributeError):
+        picture = None
+    if _beside(picture):
+        path.with_name(picture).unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
