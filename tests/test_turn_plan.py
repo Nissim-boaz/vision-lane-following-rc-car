@@ -233,43 +233,6 @@ def test_the_second_of_two_left_corners_needs_fewer_frames_that_agree(frames, la
     assert (c.corner_side == -1) == begins
 
 
-# Run 20261227_001657 (step 15), the first lap's second left corner: seconds since the first one's lock ended, where the path
-# said that a lock would end (cm), and how far the car drove (cm) and turned (deg, + right) since the frame before
-SWINGING = [(0.034, -3.0, 0.89, -2.8), (0.075, -3.0, 0.92, -3.3), (0.106, -3.1, 0.71, -3.1), (0.174, -3.7, 1.28, -4.6),
-            (0.205, -3.0, 0.70, 0.7), (0.234, -2.0, 0.73, 1.0), (0.273, -0.5, 1.00, 0.9), (0.305, 0.1, 0.59, 0.9)]
-
-
-@pytest.mark.parametrize("by_yaw, begins_s", [(True, 0.234), (False, None)])
-def test_a_car_that_still_turns_moves_the_end_of_the_next_left_lock_back(monkeypatch, by_yaw, begins_s):
-    # each of these degrees to the left takes the lock's end 0.3 cm back: the readings stood still while the car drove 4 cm,
-    # seemed to disagree, and were begun anew. The lock came 0.17 s late, and the car out of the U-turn after it 0.2 cm
-    # from the line
-    p = dataclasses.replace(ON, path_rest_s=0.2, path_lock_again=True, path_again_frames=4, path_lock_left_cm=-2.5,
-                            path_again_by_yaw=by_yaw)
-    c, begun = Controller(p), None
-    c._corner_end_t, c._corner_end_side = 0.0, -1
-    for t, end_cm, driven_cm, yaw_deg in SWINGING:
-        monkeypatch.setattr(c, "_driven_cm", lambda cm=driven_cm: cm)
-        c.take_yaw(yaw_deg)
-        c.step(ahead(end_cm, p=p), t)
-        if c.corner_since is not None:
-            begun = t
-            break
-    assert begun == begins_s
-    assert not Params().path_again_by_yaw
-
-
-@pytest.mark.parametrize("last, turning_cm", [(-1, lock_radius_cm(-1, ON) * math.radians(2.0)), (1, 0.0), (0, 0.0)])
-def test_the_end_moves_with_the_turning_only_after_a_left_lock_and_with_a_yaw(monkeypatch, last, turning_cm):
-    c = Controller(dataclasses.replace(ON, path_lock_again=True, path_again_by_yaw=True))
-    c._corner_end_t, c._corner_end_side = 0.0, last
-    monkeypatch.setattr(c, "_driven_cm", lambda: 0.5)
-    for i, yaw_deg in enumerate((None, None, 2.0)):
-        c.take_yaw(yaw_deg)
-        c.step(ahead(-8.0 if i == 0 else None), 0.04 * i)
-    assert c._plan.end_cm == pytest.approx(-8.0 + 0.5 + 0.5 + turning_cm)
-
-
 def test_nor_does_the_second_left_corner_begin_by_memory_alone_or_far_too_late():
     for end_cm, driven_cm, ready in ((-2.6, (0.2,), True), (-2.6, (0.0, 0.2), False), (2.0, (0.0,), False)):
         plan = LockPlan()

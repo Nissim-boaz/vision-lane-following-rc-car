@@ -17,7 +17,7 @@
 - The simulator's motion model does not change.
 - No regression: race benchmark weighted mean not down by more than 0.05, no group's mean exits up by more than 0.2; push benchmark not below 47/72 (36/72 without reverse).
 - At most 4 workers; no command is ever sent to the car by Claude.
-- Repo text in English; minimal references to the course.
+- Repo text in English.
 
 ## Review Focus
 

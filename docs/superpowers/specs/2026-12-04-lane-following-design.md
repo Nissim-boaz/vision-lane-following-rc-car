@@ -6,14 +6,14 @@ Builds on: [2026-12-04-core-controls-design.md](2026-12-04-core-controls-design.
 
 ## Intent
 
-The assignment's goal is as many laps as possible in 1 minute without leaving the lane;
-the team wants to compete for most laps, not just pass. This design is the "brain" of the
-car: for every camera frame, find the lane center and decide `wheel` and `speed`.
+The goal is as many laps as possible in 1 minute without leaving the lane. This design is
+the "brain" of the car: for every camera frame, find the lane center and decide `wheel` and
+`speed`.
 
-It is also preliminary requirement 2a, which we must show before we get a car: given an
-FPV video, compute the middle line in real time, draw it in yellow, and show the wheel and
-speed commands on the frame. The simulation (requirement 2b) is the next project and must
-run this exact same driving code, so the driver cannot depend on where frames come from.
+It can be shown before there is a car: given an FPV video, compute the middle line in real
+time, draw it in yellow, and show the wheel and speed commands on the frame. The simulation
+is the next project and must run this exact same driving code, so the driver cannot depend
+on where frames come from.
 
 ## Goals
 
@@ -46,7 +46,7 @@ run this exact same driving code, so the driver cannot depend on where frames co
   area as the center dashes.
 - Depending on line color (white vs black), on fixed track sizes (road width, dash
   length), or on tuning per track.
-- Code a non-CS student cannot follow (assignment: KISS).
+- Code that only its author can follow.
 
 ## Constraints and what the reference videos show
 
@@ -54,10 +54,10 @@ Reference videos (in the user's Downloads, not in git; `*.mp4` is git-ignored):
 
 | File | View | Track | Notes |
 |---|---|---|---|
-| `2026110811243200.mp4`, `2026110811251900.mp4`, `2026110811270800.mp4` | FPV, 1920×1080, 25 fps, ~30 s each | dark mat, lecture hall | the main test set |
+| `2026110811243200.mp4`, `2026110811251900.mp4`, `2026110811270800.mp4` | FPV, 1920×1080, 25 fps, ~30 s each | dark mat, in a hall | the main test set |
 | `4.mp4` | FPV, 848×478, 25 fps, 33 s | white paper, black lines | hand-drawn lines |
-| `demo1.mp4` | third person | dark mat | another group driving |
-| `demo2.mp4` | third person | white board on top of the mat | another group driving autonomously |
+| `demo1.mp4` | third person | dark mat | another car |
+| `demo2.mp4` | third person | white board on top of the mat | another car, driving by itself |
 
 What they show:
 
@@ -211,11 +211,11 @@ and (later) the car sender all call it the same way.
 
 ### Runner and outputs
 
-A command-line runner for non-CS students, e.g. `python drive.py --video 4.mp4`:
+A command-line runner, e.g. `python drive.py --video 4.mp4`:
 
 - reads a video file (later: the RTSP URL from the starter script);
 - processes **every** frame of a file, in order, so the CSV matches the original frame
-  rate (the assignment asks for this); `time` = frame index ÷ the video's fps;
+  rate; `time` = frame index ÷ the video's fps;
 - writes `output/<name>_overlay.mp4`: the original view (not the bird's-eye) with the
   center curve projected back and drawn in yellow, plus the two lines from
   `core.controls.overlay_text` (e.g. `Wheel: 55%`, `Speed: 60%`) and the confidence;

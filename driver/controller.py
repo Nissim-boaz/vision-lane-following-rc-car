@@ -938,16 +938,14 @@ class Controller:
     def _turn_speed(self) -> float:
         """The speed on the full-lock circle: turn_fast_speed until the turn is far enough to slow
         down for its end, or the road already lies straight ahead (unless corner_end_deg allows for the
-        car's speed there), while the camera reads the angle; else corner_speed. In the turn's last part
-        turn_leave_speed instead of turn_fast_speed, when there is one."""
+        car's speed there), while the camera reads the angle; else corner_speed."""
         p = self.p
         slow = min(p.corner_speed, p.speed_max)
         until = p.uturn_fast_to_deg if self._uturn_turn else p.turn_fast_to_deg
         ending = self._corner_done > 0 and p.corner_end_deg <= 0
         if self._yaw is None or not self._by_angle() or self._turned >= until or ending:
             return slow
-        leaving = p.turn_leave_speed > 0 and self._turned >= (p.uturn_leave_deg if self._uturn_turn else p.turn_leave_deg)
-        return max(slow, p.turn_leave_speed if leaving else p.turn_fast_speed)
+        return max(slow, p.turn_fast_speed)
 
     def _resting(self, side: int, t: float, rest_s: Optional[float] = None) -> bool:
         """Too soon after the last corner turn for one to side (rest_s, else corner_rest_s)."""
@@ -961,15 +959,6 @@ class Controller:
         if self._seen_cm_s is not None:
             return max(0.0, self._seen_cm)
         return max(0.0, travel_cm_s(self.last, self.p)) * min(self._step_dt, GAP_TURN_MAX_S)
-
-    def _left_end_moved_cm(self, again: bool) -> float:
-        """How far the place where a left lock would end (turn_plan.lock_end) moved since the last step: with the car's way
-        and, with path_again_by_yaw right after another left lock (again), with its turning, which swings the circle's
-        center around the car: a turn to the left takes it back along the road."""
-        moved = self._driven_cm()
-        if again and self.p.path_again_by_yaw and self._yaw is not None:
-            moved += lock_radius_cm(-1, self.p) * math.radians(self._yaw)
-        return moved
 
     def _left_by_path(self, lane: LaneEstimate, t: float) -> bool:
         """With path_lock: a left corner's full lock begins now by the path along the road, unless
@@ -989,7 +978,7 @@ class Controller:
         p = self.p
         again = (p.path_lock_again and self._corner_end_side < 0 and self._corner_end_t is not None
                  and t - self._corner_end_t <= AGAIN_S)
-        self._plan.update(lane.left_lock_end_cm, self._left_end_moved_cm(again))
+        self._plan.update(lane.left_lock_end_cm, self._driven_cm())
         lately = lambda since: t - since <= p.corner_side_keep_s
         right = (lane.uturn_side > 0 or (self._seen_side > 0 and lately(self._seen_side_t))
                  or (self._far_side > 0 and lately(self._far_side_t)))
@@ -1217,8 +1206,7 @@ class Controller:
     def _done_confidence(self, held: float, t: float) -> int:
         """How sure the lane must be to end the turn: corner_done_confidence, but one edge
         after corner_done_one_edge_s (when set; in a U-turn, uturn_done_one_edge_s), or with
-        turn_by_angle past corner_done_one_edge_deg (uturn_done_one_edge_deg, or sooner by
-        uturn_done_one_edge_then_deg; to the right
+        turn_by_angle past corner_done_one_edge_deg (uturn_done_one_edge_deg; to the right
         corner_done_one_edge_right_deg, unless corner_done_clear_s says otherwise), or right after a
         frame that was that sure (corner_done_first_sure). On the real
         mat the car circled at full lock for 15-20 s three times, the road straight ahead with one
@@ -1227,8 +1215,7 @@ class Controller:
 
             gate: how far the turn must have come for one edge to end it (0 = one edge never does)
             the turn's angle is known: gate in degrees
-                a U-turn: its own one; it is reached sooner when the car will have turned uturn_done_one_edge_then_deg
-                    by the time it answers
+                a U-turn: its own one
                 to the right: its own one, unless no line lay across the road for the last corner_done_clear_s
                 else corner_done_one_edge_deg
             it is not known: gate in seconds, a U-turn's own or corner_done_one_edge_s
@@ -1240,8 +1227,6 @@ class Controller:
             gate, done = p.corner_done_one_edge_deg, self._turned
             if self._uturn_turn and p.uturn_done_one_edge_deg > 0:
                 gate = p.uturn_done_one_edge_deg
-                if 0 < p.uturn_done_one_edge_then_deg <= self._turned + self._still_deg():
-                    gate = min(gate, self._turned)
             elif (self.corner_side > 0 and p.corner_done_one_edge_right_deg > 0
                   and not 0 < p.corner_done_clear_s <= t - self._across_t):
                 gate = p.corner_done_one_edge_right_deg

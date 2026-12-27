@@ -22,7 +22,7 @@ def test_non_finite_values_raise(bad):
 def test_default_command_is_straight():
     assert Command().wheel == 50
 
-def test_overlay_text_matches_assignment_format():
+def test_overlay_text_says_wheel_and_speed_as_percents():
     assert overlay_text(Command(wheel=55, speed=60)) == ("Wheel: 55%", "Speed: 60%")
 
 def test_csv_row_has_exact_columns():

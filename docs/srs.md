@@ -1,7 +1,7 @@
 # Software requirements
 
 What the system has to do, how well, and how each requirement is checked. The design is in
-[superpowers/specs/](superpowers/specs/), the user's manual in the [README](../README.md).
+[superpowers/specs/](superpowers/specs/), the user's manual in the [user guide](user-guide.md).
 
 ## 1. Purpose and scope
 
@@ -55,14 +55,14 @@ The car stops by itself when
 |---|---|---|
 | S1 | the newest frame is older than 0.5 s. After more than 2 s without video it waits in Manual | `tests/sim/test_car_session.py` |
 | S2 | the window has sent no command for 0.3 s (a frozen program) | `tests/test_car_link.py` |
-| S3 | the window is closed, the program ends or crashes, or Ctrl+C is pressed | `tests/test_car_link.py`, and by hand with the wheels in the air (README, "First run") |
+| S3 | the window is closed, the program ends or crashes, or Ctrl+C is pressed | `tests/test_car_link.py`, and by hand with the wheels in the air ([user guide](user-guide.md#before-the-first-drive)) |
 
 ## 5. Quality requirements
 
 | ID | Requirement | Measured |
 |---|---|---|
-| Q1 | One full lap in under a minute, staying in the lane | 15.6, 16.2 and 16.2 s a lap on the pink mat (2026-12-26, the default settings) and 16.0-17.6 s on the white board, five laps (2026-12-25), no line crossed |
-| Q2 | As many laps as possible in a minute | three full laps in the first minute of each of these two drives. Four with the faster step 15 (13.2-14.6 s, 2026-12-27), once 1.8 cm over a line |
+| Q1 | One full lap in under a minute, staying in the lane | four laps of the hard pink mat in a row at 15.6-16.2 s (2026-12-26, the settings in use), and five of the white board at 16.0-17.6 s (2026-12-25, the step before), no line crossed |
+| Q2 | As many laps as possible in a minute | the four laps of the hard pink mat took 63.8 s. The easier pink mat takes 10.8-12.0 s a lap, so five laps in a minute (2026-12-27) |
 | Q3 | The command leaves within one frame (40 ms) of the frame's arrival | 22 ms, 90 % within 30 ms (laptop plugged in) |
 | Q4 | The driver keeps up with the camera's frame rate (up to 25 a second) | about 20 ms of work per frame |
 | Q5 | The same driver code and the same settings file in the simulator and on the car | `CAR_PARAMS`, read by both |
@@ -71,9 +71,9 @@ The car stops by itself when
 
 ## 6. Interfaces
 
-- **Car:** video by RTSP (1280x720), commands by UDP. The packet's format is in the README, "Car protocol".
+- **Car:** video by RTSP (1280x720), commands by UDP. The packet's format is in the [user guide](user-guide.md#how-the-computer-talks-to-the-car).
 - **Files:** MP4 and CSV for recordings, JSON for the driver's parameters and for tracks, JPG or PNG for a photo of a board (its track keeps a PNG).
-- **Operator:** a window with the live picture and the keyboard. The keys are listed in the README.
+- **Operator:** a window with the live picture and the keyboard. The keys are listed in the [user guide](user-guide.md#the-simulator).
 
 ## 7. Assumptions and limits
 

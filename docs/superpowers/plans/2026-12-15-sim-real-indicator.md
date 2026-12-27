@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - At most 4 simulator workers for any run tonight.
-- Repo text in English; no course references.
+- Repo text in English.
 - No tuning run; nothing sent to the car; no push.
 
 ## Review Focus

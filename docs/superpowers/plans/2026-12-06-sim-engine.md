@@ -50,7 +50,7 @@ Each item has a test in the named task.
 | `sim/tracks/dark_mat.json`, `sim/tracks/white_board.json` | traced layouts |
 | `sim/car.py` | `CarState`, `Car`: kinematic bicycle, steering rate, speed lag |
 | `sim/camera.py` | `Camera`: FPV render (floor remap, backdrop, effects) |
-| `sim/assets/backdrop.jpg` | lecture-hall strip above the horizon |
+| `sim/assets/backdrop.jpg` | strip of the hall above the horizon |
 | `driver/recording.py` | `Recorder`: original video, overlay video, CSV (shared with `drive.py`) |
 | `sim/race.py` | `Race`, `StepInfo`, `RaceResult`: delays, laps, off-track, marshal |
 | `sim/run.py` | CLI: run one race headless, print the result, optionally record |
@@ -408,8 +408,8 @@ Refs #4"
 - Produces: `load_track(name: str) -> Track` in `sim/track.py`: `"dark_mat"` / `"white_board"` → the JSON files; `"oval"` → `oval_track()`; `"random:<int>"` → `generate_track(int)`; anything else → `ValueError` listing the valid names.
 
 Tracing (manual work, done by the implementer by looking at images):
-- **Dark mat**: extract the top-down photo of the mat from page 1 of `C:\Users\Bnaya\Downloads\I2SE_Exe4.docx.pdf` (find the `/DCTDecode` image streams in the PDF bytes and save each `stream … endstream` payload as `.jpg`; no PDF library is installed). Overlay a grid, pick 15–30 control points along the road centre, check against frames of `C:\Users\Bnaya\Downloads\demo1.mp4`. Scale so the road is 32 cm wide; `style "dark_mat"`, `floor "dark_mat"`, `sheet_cm` = mat size at that scale.
-- **White board**: from `C:\Users\Bnaya\Downloads\demo2.mp4` (third person) and `4.mp4`; road 18 cm; `style "white_paper"`, `floor "dark_mat"`; sheet = board size at that scale.
+- **Dark mat**: take the top-down photo of the mat. Overlay a grid, pick 15–30 control points along the road centre, check against frames of `demo1.mp4`. Scale so the road is 32 cm wide; `style "dark_mat"`, `floor "dark_mat"`, `sheet_cm` = mat size at that scale.
+- **White board**: from `demo2.mp4` (third person) and `4.mp4`; road 18 cm; `style "white_paper"`, `floor "dark_mat"`; sheet = board size at that scale.
 - Extracted images and frames stay in the scratchpad, not in git.
 
 - [ ] **Step 1: Write the failing tests**

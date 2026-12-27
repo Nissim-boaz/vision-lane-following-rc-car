@@ -38,4 +38,4 @@
 - [ ] **Step 2: Run** `python -m pytest -q` → Expected: FAIL in those files.
 - [ ] **Step 3: Implement** the constants, remove `wheel_to_percent`, `overlay_text` → `f"Wheel: {round(cmd.wheel)}%"`, controller formula from the spec, docstrings/comments; README "Control units" table and overlay example; lane-following spec mentions.
 - [ ] **Step 4: Run** `python -m pytest -q` and `grep -rn "180\|99°" core driver tests drive.py README.md` → Expected: all PASS, no leftover wheel 180/99° references.
-- [ ] **Step 5: Commit** `refactor: wheel is 0-100 with 50 straight, like the assignment`.
+- [ ] **Step 5: Commit** `refactor: wheel is 0-100 with 50 straight`.

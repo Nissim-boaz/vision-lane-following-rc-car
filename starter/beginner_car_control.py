@@ -1,4 +1,4 @@
-# Source: course "starting point" repo -- https://github.com/naomital/my-car-control (beginner_car_control.py, master branch).
+# Source: https://github.com/naomital/my-car-control (beginner_car_control.py, master branch).
 # Copied unchanged below this line, kept here as the reference for the car's UDP/RTSP protocol.
 
 """

@@ -21,7 +21,7 @@ every floor and prints one table.
 - Existing kinds (`random`, `long`, `board`), the traced tracks and the existing floors give
   exactly the same tracks and pictures as before (same seeds).
 - At most 4 sim workers.
-- Repo text in English, minimal references to the course.
+- Repo text in English.
 
 ## Review Focus
 

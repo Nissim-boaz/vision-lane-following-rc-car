@@ -17,7 +17,6 @@
 - The simulator and its tests keep today's pinhole calibration; only the real-car session loads the lens.
 - Refusal limits: pitch or yaw more than 3 degrees from the defaults; the vanishing point moving more than 3 px over the second; fewer than two kinds of line; road width outside 9-15 cm; edges not parallel within 3 degrees.
 - Lens accepted only with reprojection error below 1 px; at least 10 views (15 to finish on its own).
-- Repo docs: minimal references to the course.
 
 ## Ruling made while planning
 

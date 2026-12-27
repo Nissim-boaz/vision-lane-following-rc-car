@@ -136,7 +136,7 @@ for a first view, issue #9).
 ## Background and camera shake (added after the first build)
 
 - **Background (user's choice: an illustrated stadium in daylight).** Above the horizon the
-  camera shows a drawn 360° scene instead of the lecture-hall photo: sky with a sun glow and
+  camera shows a drawn 360° scene instead of the photo of the hall: sky with a sun glow and
   clouds, far hills, grandstands with a roof and a crowd, floodlight towers, trees, flags, and
   a low fence of boards in the track colours with generic text (no brands). It moves gently:
   clouds drift, flags wave, the crowd flickers now and then. Only the columns in view are

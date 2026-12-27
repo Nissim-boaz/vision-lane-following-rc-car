@@ -24,7 +24,7 @@
 - Example defaults from the spec: straight 70 %, hairpin 35 %, one edge ≤ 30 %, lost 20 %, memory timeout 0.5 s.
 - Runner processes every frame of a file in order; `time = frame_index / fps`; outputs go to `output/` (git-ignored).
 - Real time: ≥ 25 frames per second at 640 × 360; the runner prints the achieved rate.
-- Code must be readable by non-CS students: short functions, docstrings that say what, not how.
+- Code must be easy to read: short functions, docstrings that say what, not how.
 
 ## Review Focus
 
