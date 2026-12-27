@@ -105,6 +105,17 @@ def save_camera(path: Union[str, Path], mount: Mount, lens: Optional[Lens]) -> N
     Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
+def camera_file_for(video: Union[str, Path]) -> Optional[Path]:
+    """The camera file a car recording keeps next to its videos (car_X_camera.json), if any."""
+    video = Path(video)
+    stem = video.stem
+    for tail in ("_original", "_overlay"):
+        if stem.endswith(tail):
+            stem = stem[: -len(tail)]
+    path = video.with_name(f"{stem}_camera.json")
+    return path if path.exists() else None
+
+
 def load_camera(path: Union[str, Path]) -> Tuple[Mount, Optional[Lens]]:
     """A camera file's mount and lens; ValueError naming the file when it is damaged. A file without a
     roll is from before 2026-12-24, when the driver took the camera for a level one: so does its replay."""

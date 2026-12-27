@@ -67,7 +67,7 @@ The car stops by itself when
 | Q4 | The driver keeps up with the camera's frame rate (up to 25 a second) | about 20 ms of work per frame |
 | Q5 | The same driver code and the same settings file in the simulator and on the car | `CAR_PARAMS`, read by both |
 | Q6 | The same recording gives the same commands, and the same seed the same race | replays compared frame by frame |
-| Q7 | Easy to install and start: one `pip install -r requirements.txt`, one command | Windows, Python 3 |
+| Q7 | Easy to install and start: one `pip install -r requirements.txt`, one command | Windows 11, Python 3.13. Driving the real car fast also takes GStreamer or FFmpeg ([user guide](user-guide.md#the-real-car)) |
 
 ## 6. Interfaces
 
@@ -81,5 +81,6 @@ The car stops by itself when
 - The camera stays as it is mounted. For a camera that was mounted anew, its angle has to be measured once (`--measure-camera`).
 - The car turns on a circle of about 11 cm to the right and 15.5 cm to the left. A bend that is tighter than that cannot be driven
   without touching a line.
-- The fast settings were made on three boards. In the simulator they leave the road of a fourth one (`real_board2`); the
-  slow settings (`params/classic_circle.json`) are for such a board.
+- The settings in use were made on three boards, with dark lines on a light surface. In the simulator they leave the road of a fourth
+  one (`real_board2`), and of a dark mat with white lines. On the fourth board the real car drove three laps with the slow settings
+  (`params/classic_circle.json`) before it left the road ([what is open](results.md#what-is-open)).

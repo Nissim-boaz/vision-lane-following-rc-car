@@ -10,7 +10,7 @@ There are two ways to find good values for them.
 ### 1. A search in the simulator
 
 ```bash
-python tune.py --workers 4                # writes params/tuned.json and a report
+python tune.py --workers 4                # hours; writes params/tuned.json and a report
 python tune.py --workers 4 --resume       # go on after an interruption
 ```
 
@@ -26,8 +26,9 @@ lap in 8 races of 10, and the old settings in 9 ([table](../params/tuned_benchma
 
 ### 2. Small steps on the real car
 
-A search is only as good as the simulated car, and in a tight turn a centimeter decides. So the real car does not drive with the
-result of the search. Its settings were found step by step:
+A search is only as good as the simulated car, and in a tight turn a centimeter decides. The result of the search was found before the
+real car was measured: on the pink mat, simulated with the measured car, it leaves the road after 1.6 seconds. So the real car does not
+drive with it. Its settings were found step by step:
 
 1. **Measure** the car on recordings and on films from above: turning circles, speed, delays. The numbers go into
    `core/car_specs.py`, and the simulator uses them.
@@ -42,7 +43,7 @@ Fourteen such steps brought a lap of the pink mat from 85-98 seconds (2026-12-24
 
 ```bash
 python benchmark.py --params params/classic_circle.json params/classic_circle_step9.json params/classic_circle_step14.json \
-                    --groups real_mat narrow board --per-group 8 --seconds 60
+                    --groups real_mat narrow board random white_board dark_mat --per-group 8 --seconds 60
 ```
 
 Races on tracks that the search never saw. When the car leaves the road it is put back and the race goes on, as a person would do with
@@ -57,6 +58,18 @@ Laps in a minute, and exits per lap (2026-12-27, eight races in each group):
 | `classic_circle_step9.json` | 2.7 laps, 0.9 exits | 3.4 laps, 0.7 exits | 2.8 laps, 0.6 exits |
 | **`classic_circle_step14.json`, in use** | **3.8 laps, 0.3 exits** | **5.0 laps, 0.6 exits** | **4.3 laps, 0.3 exits** |
 
+The same on tracks that are larger and have a wider road:
+
+| Settings | Made-up tracks | A white board | A dark mat, 9.5 m a lap |
+|---|---|---|---|
+| defaults, from before the car was measured | 2.9 laps, 1.4 exits | 3.0 laps, 1.2 exits | 1.5 laps, 1.0 exits |
+| `classic_circle.json` | 0.7 laps, 0.0 exits | 0.6 laps, 0.0 exits | 0.2 laps, 1.2 exits |
+| `classic_circle_step9.json` | 2.6 laps, 0.4 exits | 2.2 laps, 0.3 exits | 0.7 laps, 2.3 exits |
+| **`classic_circle_step14.json`, in use** | **3.3 laps, 0.5 exits** | **3.0 laps, 0.3 exits** | **1.0 laps, 1.4 exits** |
+
+The settings in use are made for dark lines on a light board, like all the boards that the real car drives on. The dark mat has white
+lines and a road of 32 cm, and it is the one place where the defaults do better.
+
 Two more programs look for weak spots: `python -m sim.pushes` pushes the car aside in the middle of a race, and
 `python -m sim.floors` repeats the races on every kind of floor.
 
@@ -66,8 +79,8 @@ Two more programs look for weak spots: `python -m sim.pushes` pushes the car asi
 python benchmark.py --params params/classic_circle_step14.json --videos <folder>
 ```
 
-The car in a video has already driven, so the steering cannot be scored. What can be compared is how surely the driver sees the
-road. These four videos show other cars, driven by hand (share of the frames, 2026-12-27):
+Every `.mp4` in the folder runs through the driver. The car in a video has already driven, so the steering cannot be scored. What can be
+compared is how surely the driver sees the road. These four videos show other cars, driven by hand (share of the frames, 2026-12-27):
 
 | Video | Frames | Road lost: defaults | Road lost: in use | What the settings in use follow |
 |---|---|---|---|---|
@@ -79,5 +92,5 @@ road. These four videos show other cars, driven by hand (share of the frames, 20
 The numbers say how sure the driver is, not whether it is right. For that, `python drive.py --video <file>` draws the lane center, the wheel
 and the speed on the video, to be looked at. The videos themselves are not in the repository.
 
-A recording of this car shows more, because its commands are known too. `tools/replay_stats.py` runs the driver on it again and
-says what changed ([how it is used](testing-strategy.md#4-replays)).
+A recording of this car shows more, because its commands are known too. `tools/replay_stats.py` runs the driver on it again, and says in
+how many frames two versions of the driver give another command ([how it is used](testing-strategy.md#4-replays)).

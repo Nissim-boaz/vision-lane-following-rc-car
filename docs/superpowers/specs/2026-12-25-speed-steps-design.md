@@ -1,7 +1,7 @@
 # Raising the speed step by step
 
 Issue #55 (faster laps). Status, 2026-12-27: all steps but 11 were driven on the real car. Steps 12 to 14 drive the pink mats
-in 13.7-17.2 s a lap, where three laps with `classic_circle.json` took 85, 92 and 98 s on 2026-12-24. Step 11
+in 13.7-17.2 s a lap (with a weak battery up to 18.4 s), where three laps with `classic_circle.json` took 85, 92 and 98 s on 2026-12-24. Step 11
 was only simulated. The settings are in `params/classic_circle_step1.json` to `_step14.json`; `CAR_PARAMS` names `_step14.json`:
 four laps of the pink mat in a row in 63.8 s, and no line crossed.
 
@@ -109,12 +109,12 @@ files turn on: steps 1 to 10 give the same commands as before.
 
 | Parameter | Steps | What happened | What it does |
 |---|---|---|---|
-| `corner_exit_hold_s` 1 s, `wide_margin_cm` 2.5 cm | 11-15 | after a corner the car kept to the outer side for 2 s. At 22 cm/s that is the whole long straight: 1.2-1.3 cm over the line in two of three passes (step 10) | half as long, and 1 cm farther from the line |
-| `uturn_margin_cm` 1.5 cm | 11-15 | the wider margin also kept the car nearer to the island before the first U-turn, and it touched the line on the way out | before a U-turn the old margin |
-| `uturn_tip_seen_cm` 2 cm | 11-15 | on the first white board something looked like an island's tip as a right corner began, for 1 cm of driving. The car took the corner for a U-turn, turned 190 degrees and left the road | a tip counts once it was in view for 2 cm. True islands were for 4.3 cm at least at these speeds (277 right locks of two days) |
-| `uturn_wait_deg` 85 degrees | 12-15 | the turn before the second U-turn ended after 70 and 74 degrees, before the driver knew where the island is: 1.1-1.5 cm over the line | once the island was seen in the turn, the end waits for its place, 85 degrees at most |
-| `path_lock_again` | 12-15 | the second of the two left locks before that U-turn began 0.37 s late, because the path was believed 0.2 cm too late: 2.8 cm over the line after the U-turn | a line across that shows the same corner confirms the path: three frames are enough, however late |
-| `path_open_cm` -3 cm | 12-15 | the wheels had not come back from the first left corner when the second one's lock began: a tight circle, 5 cm too far in, and the car left the road before the second U-turn | in the first part of a left turn the path shows where the lock will end. When five readings say that it is more than 1.5 cm too far in, the newest one among them, the wheels go straight once, for as far as is missing |
+| `corner_exit_hold_s` 1 s, `wide_margin_cm` 2.5 cm | 11-14 | after a corner the car kept to the outer side for 2 s. At 22 cm/s that is the whole long straight: 1.2-1.3 cm over the line in two of three passes (step 10) | half as long, and 1 cm farther from the line |
+| `uturn_margin_cm` 1.5 cm | 11-14 | the wider margin also kept the car nearer to the island before the first U-turn, and it touched the line on the way out | before a U-turn the old margin |
+| `uturn_tip_seen_cm` 2 cm | 11-14 | on the first white board something looked like an island's tip as a right corner began, for 1 cm of driving. The car took the corner for a U-turn, turned 190 degrees and left the road | a tip counts once it was in view for 2 cm. True islands were for 4.3 cm at least at these speeds (277 right locks of two days) |
+| `uturn_wait_deg` 85 degrees | 12-14 | the turn before the second U-turn ended after 70 and 74 degrees, before the driver knew where the island is: 1.1-1.5 cm over the line | once the island was seen in the turn, the end waits for its place, 85 degrees at most |
+| `path_lock_again` | 12-14 | the second of the two left locks before that U-turn began 0.37 s late, because the path was believed 0.2 cm too late: 2.8 cm over the line after the U-turn | a line across that shows the same corner confirms the path: three frames are enough, however late |
+| `path_open_cm` -3 cm | 12-14 | the wheels had not come back from the first left corner when the second one's lock began: a tight circle, 5 cm too far in, and the car left the road before the second U-turn | in the first part of a left turn the path shows where the lock will end. When five readings say that it is more than 1.5 cm too far in, the newest one among them, the wheels go straight once, for as far as is missing |
 
 `path_open_cm` was tried in the simulator with the second left lock begun too early on purpose. Without it the car came 1.0-1.6 cm
 over the line before the second U-turn, and once left the road. With it, it came over the line after that U-turn in half of the
@@ -348,7 +348,7 @@ U-turn and just before it. The car always came back to the road by itself.
   its throttle explains is taken to last. On 2026-12-26 a slope made it fast at the end of the first U-turn, and the first left
   lock began up to 2.4 cm too early. On the films of seven drives (139 locks) this way was foreseen with an error of 1.1 cm (rms),
   and with 0.7 cm when only half of that difference counts. It is not used: in the simulator the second U-turn was then
-  over the line in 24 of 72 passes instead of 11 (step 14 and a faster one).
+  over the line in 24 of 72 passes instead of 11.
 - **The full-lock circle grows with speed**, and the driver uses one circle for all speeds.
 - **The simulated car** still turns on the same right circle at every speed, and its mat has no slopes and no slow places. The
   real car nearly stops between the two left corners (3 to 9 cm/s), the simulated one slows down to 8 to 17.

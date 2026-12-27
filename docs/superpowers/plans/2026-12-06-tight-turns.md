@@ -183,7 +183,7 @@ def test_new_params_must_be_positive(tmp_path, key):
 
 - [ ] **Step 1:** Change the speed defaults; update `test_speed_table_matches_spec_examples` to the new values (0 → 70, 0.06 → 20, 1.0 → 20). Remove the three `xfail` marks.
 - [ ] **Step 2: Run** `python -m pytest tests/sim/test_closed_loop.py -q` — Expected: 4 passed. If not: diagnose with the race trace (target vs true centerline, as in the spike), and adjust only the spec's starting values (Task 3 parameters, speeds); never the simulator. Ledger every change.
-- [ ] **Step 3: Real videos.** Run `drive.py` on the four FPV videos in `C:\Users\Bnaya\Downloads` and compare the shares with the README table under the Global Constraints rule. Update the table (and its date) with the new numbers.
+- [ ] **Step 3: Real videos.** Run `drive.py` on the four FPV videos in `<videos>` and compare the shares with the README table under the Global Constraints rule. Update the table (and its date) with the new numbers.
 - [ ] **Step 4: Docs.** README: replace "Current limit: tight turns" with the result (laps and best lap on `dark_mat`, `white_board`, `oval`, `wide_oval` from `python -m sim.run`), keep the camera-height caveat.
 - [ ] **Step 5: Run** `python -m pytest -q` — Expected: all pass, no xfail.
 - [ ] **Step 6: Commit** `feat(driver): drive hairpins; lower default turn speeds`.
