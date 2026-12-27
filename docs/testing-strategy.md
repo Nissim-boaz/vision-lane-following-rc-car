@@ -18,7 +18,7 @@ python -m pytest                    # everything, about 5-10 minutes
 python -m pytest -m "not slow"      # without the full races
 ```
 
-- 100 files, about 1400 test functions, 2033 tests with their parameters. None fails.
+- 103 files, about 1400 test functions, 2078 tests with their parameters. None fails.
 - Tests draw their own roads, so they need no video files, and the expected answer is known exactly: the lane center, the angle
   of a corner, the distance to a line.
 - A test is written before its fix, and must fail without it. For a fault from a real drive the test rebuilds that moment.
@@ -28,6 +28,8 @@ python -m pytest -m "not slow"      # without the full races
   across the road.
 - The parts that touch the car are tested against a stand-in for it: lost video, a frozen window and a closed
   program must all end with a stop.
+- A track from a photo is tested on phone pictures that the simulator takes of its own boards, tilted, turned and unevenly lit
+  (`tests/sim/phone.py`): there the board's corners and its lines are known exactly.
 
 ## 4: replays
 

@@ -552,6 +552,56 @@ def test_a_turn_that_ends_ahead_of_time_is_fast_to_its_end():
     assert c.in_corner and c.last.speed == 8.07
 
 
+# uturn_done_one_edge_then_deg: the car turns on until its wheels answer, and that counts too
+THEN = dataclasses.replace(AHEAD, corner_end_deg=3.0, uturn_done_one_edge_then_deg=180.0)
+
+
+def one_edge(heading, p=THEN):
+    """The road ahead at that angle (deg, + right), one edge of it seen, on the inner side of a right turn."""
+    return dataclasses.replace(ulane(0, x_cm=1.0, conf=Confidence.ONE_EDGE, p=p), heading_deg=heading)
+
+
+def test_a_fast_u_turn_may_end_on_one_edge_as_much_earlier_as_the_car_still_turns():
+    # step 15's one wide lap (run 20261227_001657, 54.2 s): at 130 deg/s the car turned 40 deg more until its wheels answered,
+    # the road read right on one edge from 143 deg on, and the lock went on to 157, waiting for 150
+    c = turn(THEN, yaw=0.0)
+    t = feed(c, one_edge(60.0), 5.2, 26)         # 135 deg, 43 to come: 178
+    assert c.in_corner
+    t = feed(c, one_edge(37.0), 5.2, 1, t0=t)
+    t = feed(c, one_edge(34.0), 5.2, 1, t0=t)
+    assert c.in_corner
+    feed(c, one_edge(29.0), 5.2, 1, t0=t)        # the third frame that agrees: 151 deg
+    assert not c.in_corner
+
+
+def test_without_it_the_same_u_turn_waits_for_its_angle():
+    p = dataclasses.replace(THEN, uturn_done_one_edge_then_deg=0.0)
+    c = turn(p, yaw=0.0)
+    t = feed(c, one_edge(60.0, p), 5.2, 26)
+    for heading in (37.0, 34.0, 29.0, 23.0):     # the last two are past 150 deg
+        t = feed(c, one_edge(heading, p), 5.2, 1, t0=t)
+    assert c.in_corner
+    feed(c, one_edge(18.0, p), 5.2, 1, t0=t)
+    assert not c.in_corner
+    assert Params().uturn_done_one_edge_then_deg == 0.0
+
+
+def test_a_slow_u_turn_waits_for_its_angle_as_ever():
+    # 25 deg/s: 8 deg to come at 149 deg turned. The false views of one edge (110-146 deg turned) are from such drives
+    c = turn(THEN, yaw=0.0)
+    t = feed(c, one_edge(5.0), 1.0, 149)
+    assert c.in_corner
+    feed(c, one_edge(5.0), 1.0, 3, t0=t)
+    assert not c.in_corner
+
+
+def test_a_corner_that_is_no_u_turn_does_not_end_by_the_u_turns_angle():
+    p = dataclasses.replace(THEN, uturn_done_one_edge_then_deg=60.0, corner_done_one_edge_right_deg=115.0)
+    c = turn(p, tip=False, yaw=0.0)
+    feed(c, one_edge(5.0, p), 1.0, 90)
+    assert c.in_corner
+
+
 # turn_leave_speed: the car speeds up again before its turn is over
 LEAVE = dataclasses.replace(AHEAD, turn_fast_to_deg=180.0, uturn_fast_to_deg=200.0,
                             turn_leave_speed=9.24, turn_leave_deg=45.0, uturn_leave_deg=120.0)

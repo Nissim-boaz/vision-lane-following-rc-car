@@ -57,10 +57,13 @@ class Calibration:
 
 def _estimated_calibration(horizon_row: float, h_cm: float = car_specs.CAMERA_HEIGHT_CM, f_px: float = 370.0,
                            near_cm: float = 20.0) -> Calibration:
+    """Where the A4 sheet would appear by the formulas above, for a camera whose horizon row, height and focal
+    length (pixels) are known or assumed: no sheet has to be laid on the floor."""
     far_cm = near_cm + A4_LENGTH_CM
     half = A4_WIDTH_CM / 2
 
     def at(x_cm, z_cm):
+        """The pixel (column, row) of a floor point x_cm to the right and z_cm ahead."""
         return (round(320 + f_px * x_cm / z_cm, 1), round(horizon_row + f_px * h_cm / z_cm, 1))
 
     return Calibration([at(-half, near_cm), at(half, near_cm), at(half, far_cm), at(-half, far_cm)],
@@ -248,6 +251,15 @@ class Params:
                                       # odd and the path out of sight for 0.4 s. The lock began 4 cm late, and the car
                                       # came out of the U-turn after it 5 cm over the line. (Four wrong frames in a row
                                       # still begin it too early, in one of 26 recorded corners: path_open_cm is for that)
+    path_again_by_yaw: bool = False   # on/off: ...and from frame to frame the place where the second lock would end moves with
+                                      # the car's turning too (the camera's yaw), not with its way alone. For 0.2 s after the
+                                      # first lock the car still turns left, 3 deg a frame, and each takes that place 0.8 cm
+                                      # back: over 146 frames of seven drives (2026-12-25 to 27) it was 0.5 cm a frame off by
+                                      # the way alone, 0.0 with the yaw. The frames seemed to disagree, were begun anew, and
+                                      # in two of six laps of run 20261227_001657 the second lock came 0.10 and 0.17 s late:
+                                      # out of the U-turn after it, 0.0 and 0.2 cm from the line (the others 1.1-1.9). Not for
+                                      # a first left lock: its place was tuned without this, and in the simulator it began
+                                      # 0.6 cm too early with it
     path_open_cm: float = 0.0         # with turn_by_angle: a left lock that would end farther in than this, by the path as
                                       # the turn's first part shows it, goes straight on once for what is missing, if
                                       # that is turn_plan.OPEN_LEAST_CM (1.5) or more: with -3 from -4.5 on
@@ -312,6 +324,12 @@ class Params:
     uturn_done_one_edge_deg: float = 150.0   # ...uturn_done_one_edge_s (0 = as any turn): a U-turn's false
                                              # one-edge views reached 110-112 deg (single frames 144-146),
                                              # its real end showed from 153-159 deg
+    uturn_done_one_edge_then_deg: float = 0.0  # ...or, with steer_ahead_s, once the car will have turned this much when its
+                                             # wheels answer (0 = off): the limit above is from 25-45 deg/s, where 5-15
+                                             # deg were still to come. At 130 deg/s it is 40, the real end shows on one
+                                             # edge from 140 deg on, and step 15 waited for 150 once: 17 deg past the road
+                                             # instead of 3-11 before it, and 2 cm over the line (run 20261227_001657).
+                                             # With 180 that lock ends 0.12 s sooner, and none of 54 others changes
     corner_done_out_deg: float = 65.0        # ...corner_done_out_s (a U-turn: not before uturn_done_one_edge_deg)
     uturn_done_inner: bool = False           # on/off: a U-turn ends on one edge only with its steering point
                                              # on the inner side (0..corner_done_cm). Run 161323, 23.4 s: at
@@ -542,7 +560,8 @@ _NON_NEGATIVE = {"corner_turn_at_cm_s", "turn_commit_wheel", "turn_commit_ramp",
                  "corner_out_right_wheel", "far_bend_min_cm", "far_out_wheel", "corner_done_one_edge_s",
                  "corner_exit_hold_s", "path_after_corner_s", "jolt_after_corner_s", "corner_done_past_deg", "corner_other_way_deg", "corner_end_deg", "corner_min_deg", "uturn_turn_cm", "uturn_turn_at_cm_s", "path_rest_s", "uturn_center_cm", "uturn_past_deg", "uturn_wait_deg",
                  "turn_fast_speed", "turn_fast_to_deg", "uturn_fast_to_deg", "turn_leave_speed", "turn_leave_deg", "uturn_leave_deg",
-                 "corner_done_one_edge_deg", "uturn_done_one_edge_deg", "corner_done_out_deg", "corner_max_deg",
+                 "corner_done_one_edge_deg", "uturn_done_one_edge_deg", "uturn_done_one_edge_then_deg", "corner_done_out_deg",
+                 "corner_max_deg",
                  "uturn_max_deg", "yaw_min_response", "corner_done_one_edge_right_deg", "corner_done_clear_s", "corner_done_clear_cm", "yaw_missing_max",
                  "mend_gap_cm", "corner_side_max_cm", "uturn_keep_s", "corner_stuck_deg_s", "pair_keep_frac",
                  "speed_hold_gain", "speed_hold_climb", "path_again_frames"}
@@ -570,6 +589,7 @@ def _check(name: str, value, default):
 
 
 def _speed_table(value) -> List[List[float]]:
+    """The speed_table of a parameters file, checked: [curvature in 1/cm, speed %] pairs, the curvatures rising."""
     ok = isinstance(value, list) and value and all(
         isinstance(p, list) and len(p) == 2 and all(_is_number(v) for v in p) for p in value
     )
@@ -582,6 +602,8 @@ def _speed_table(value) -> List[List[float]]:
 
 
 def _calibrations(value) -> Dict[str, Calibration]:
+    """The calibrations of a parameters file, checked: for each named camera the four corners of the A4 sheet in the
+    frame, and how far ahead (cm) its near edge lies. A lens is not read here: it has its own file."""
     if not isinstance(value, dict):
         raise ValueError(f"calibrations must be an object of named cameras, got {value!r}")
     out = {}
@@ -604,11 +626,11 @@ def _calibrations(value) -> Dict[str, Calibration]:
 # What drives when no --params is given, on the real car (simulate.py --car) and in the simulator alike:
 # a race there shows the driver that is on the car. Params() alone is the driver before the car was
 # measured: its 70/45/20 % are 77/69/42 cm/s on the measured car, and in the simulator it left the
-# white board in each of 4 races. This file drove the real car on a white board and two pink
-# mats in 15.4-17.6 s a lap (2026-12-25/26), once 5 cm over a line; step 14 took 15.6-16.2 s in its one drive
-# and touched none. classic_circle.json takes 85-98 s; classic_circle_step9.json (18.5-22.3 s) was never
-# more than 1 cm over a line.
-CAR_PARAMS = Path(__file__).resolve().parents[1] / "params" / "classic_circle_step13.json"
+# white board in each of 4 races. This file drove the pink mat on 2026-12-26 in
+# 15.6-16.2 s a lap and touched no line; step 13, an hour before, took 15.4-17.2 s there and was up to
+# 0.8 cm over one. Step 15 is faster (13.2-14.6 s, 2026-12-27), but was up to 1.8 cm over a line in one of its
+# five laps; it was corrected since, and not driven again. classic_circle.json takes 85-98 s.
+CAR_PARAMS = Path(__file__).resolve().parents[1] / "params" / "classic_circle_step14.json"
 
 
 def load_params(path: Optional[Union[str, Path]]) -> Params:

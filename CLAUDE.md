@@ -45,7 +45,7 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   boards; since then `path_wait`, `corner_line_frames`, `corner_stuck_deg_s` and, in `mat_color`, a road
   without a color, for the second white board, which was not driven again; the step files have them too).
 - The simulator and the real car drive with the same settings: `simulate.py`, `simulate.py --car` and
-  `sim.run` all start with the file `CAR_PARAMS` names (`driver/params.py`: `classic_circle_step13.json`). Keep it so: a change of
+  `sim.run` all start with the file `CAR_PARAMS` names (`driver/params.py`: `classic_circle_step14.json`). Keep it so: a change of
   the driver is for both. The other tools (`benchmark.py`, `tune.py`, `drive.py`, `sim.pushes`,
   `sim.floors`, `replay_stats`) start with the defaults: give them `--params`.
 - `driver/mat.py` learns the mat's own color where the road is surely seen, and leaves only the lines
@@ -63,9 +63,11 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
   is not blamed (`speed_hold_climb`, steps 12 to 15).
 - `params/classic_circle_step1.json` to `_step15.json` raise the speed step by step
   (`docs/superpowers/specs/2026-12-25-speed-steps-design.md`). Steps 1-10 were driven on the real car as they are, and
-  must keep giving the same commands; steps 12 to 14 were driven too, 12 corrected after each drive (13 to 15 have the same corrections); 11 and 15 were only simulated. `corner_other_way_deg` (S-bends, 13 to 15) did not act in the drives so far. Step 5 left the road.
+  must keep giving the same commands; steps 12 to 15 were driven too, 12 corrected after each drive (13 to 15 have the same
+  corrections) and 15 after its one drive; 11 was only simulated. Step 5 left the road. `corner_other_way_deg` (S-bends, 13 to 15)
+  did not act in the drives so far.
 - `driver/simple/` finds the path along the road (`along_path`), which the driver steers by in turns
-  and for the far point; key C looks at the road with it. `points.py` finds typed line points
+  and for the far point. `points.py` finds typed line points
   (LEFT, RIGHT or DASH, by shape and by place across the road), `path.py` fits one center path,
   `width.py` measures the road width, `memory.py` carries the path between frames, moved by the
   car's commands, and `perception.py` (`PathFinder`) runs them. It is what stays of a second,
@@ -85,9 +87,9 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
 - The lens is `core/lens.py`, with the measurements in `core/camera_lens.json`. Its distortion is
   folded into the BEV maps.
 - The car window drives with one mount for every drive, `camera.CAR_MOUNT` (`car_specs.CAMERA_HORIZON_ROW`,
-  `CAMERA_YAW_DEG`, `CAMERA_ROLL_DEG`), checked over whole drives on the traced boards. Key C looks once at a straight road
-  (`driver/mount.py`, from its vanishing point), which is less exact: it only says whether the camera was turned. With
-  `--measure-camera` (a camera mounted anew) C sets the mount. Recordings from before 2026-12-24 replay without the lean, as driven.
+  `CAMERA_YAW_DEG`, `CAMERA_ROLL_DEG`), checked over whole drives on the traced boards. Only for a camera that was mounted anew
+  (`--measure-camera`) key C measures it, from one look at a straight road (`driver/mount.py`, by its vanishing point), which is
+  less exact. Recordings from before 2026-12-24 replay without the lean, as driven.
 - In a recording's videos each picture has its own time (`core/mp4.py`). The videos up to 2026-12-25 say 20 pictures a second, which is
   wrong: `python -m tools.true_times output/car_X.csv` corrects them. The true times are always in the CSV.
 - A recording keeps its camera in `output/car_X_camera.json`, so replays and
@@ -112,6 +114,9 @@ data), plus `ran(cmd)` (the command that really ran), `forget_motion(cmd)` and
 - `lamps.py` mirrors ceiling lamps in the marker, which breaks the lines; `params/sim_hallway.json`
   is the hallway's light.
 - `session.py` and `broadcast.py` are the pygame window.
+- `photo_track.py` makes a track of a photo of a real board (`photo_import.py`: its state, `photo_view.py`: its screen, opened
+  from the track screen, `picker.py` and `picker_view.py`). The straightened picture is saved beside the track
+  (`tracks/<name>.png`) and is the floor that the simulated camera sees.
 - `title.py` (state), `title_view.py` (drawing), `title_scene.py` (the night scene, with `car_model.py`) and `lettering.py` are the
   title screen: LIVE opens the real car's session with `CAR_PARAMS` (`simulate.py`), TRACKS the track screen.
 - `car_session.py` is the same window on the real car. It talks to the car through

@@ -1,6 +1,6 @@
 # Summary of results
 
-**The car drives by itself, laps the mats in 15 to 18 seconds, and gets three full laps into a minute.** The minimum was one lap in a
+**The car drives by itself, laps the mats in 13 to 18 seconds, and gets three to four full laps into a minute.** The minimum was one lap in a
 minute. It uses only its own camera and has no map of the track.
 
 ## Lap times on the real car
@@ -17,7 +17,8 @@ minute. It uses only its own camera and has no map of the track.
 | | step 13 | first white board | 17.5, 16.6, 17.6, 16.0, 16.8 s | never |
 | | step 13 | a pink mat it had never seen | 16.1, 16.6, 16.4 s | once, 5 cm, in the first lap |
 | 2026-12-26 | step 13 | first pink mat, now with a bulge in the second U-turn | 17.2, 16.7, 15.4 s | 0.8 cm at most |
-| | step 14 | the same mat, an hour later | 15.6, 16.2, 16.2 s | never |
+| | step 14 (the default) | the same mat, an hour later | 15.6, 16.2, 16.2 s | never |
+| 2026-12-27 | step 15 | the same mat | 13.2, 13.3, 14.2, 14.6, 14.3 s | 1.8 cm in the first of these laps, else at most a touch |
 
 The laps were timed from the recordings, and the distances to the line were measured on films from above.
 
@@ -50,6 +51,7 @@ The laps were timed from the recordings, and the distances to the line were meas
 | step 13 | `real_mat` | 16.6 s | 15.4 s |
 | step 13 | `real_board` | 16.0 s | 16.0 s |
 | step 14 | `real_mat` | 15.5 s | 15.6 s |
+| step 15 | `real_mat` | 14.2 s | 13.2 s |
 
 The simulator orders the versions correctly, but the car's laps spread more: slopes, slow places of the mat and the battery are missing in it.
 
@@ -68,11 +70,12 @@ The faults are not spread evenly. Step 13 never left the road on 32 of these boa
 
 ## Tests
 
-2033 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
+2078 tests, none fails. How they are built: [testing strategy](testing-strategy.md).
 
 ## What is open
 
 - On the second white board (`real_board2`) the fast settings leave the road in the simulator. The slow ones (`classic_circle`)
   lap it in about 87 s, with a wheel over the line in places.
-- Step 15 (fast out of the turns) was only simulated so far. There it is about 1 s a lap faster than step 14.
+- Step 15 (fast out of the turns) was corrected after its drive: two of its turns began or ended a tenth of a second late. The corrected file was
+  only simulated so far.
 - A bulge in the mat still costs about 1 s a lap.

@@ -45,6 +45,7 @@ the track (the driver has to manage a track it has never seen).
 | F13 | Run the same driver on a simulated car and track, with laps, exits and best lap, in a window and without one | `tests/sim/` |
 | F14 | Search the driver's parameters automatically, and compare sets of them on tracks the search did not see | `tests/sim/test_search.py`, `tests/sim/test_benchmark.py` |
 | F15 | One opening screen leads to the real car (LIVE) and to the simulated tracks (TRACKS) | `tests/sim/test_title.py`, `tests/sim/test_simulate_cli.py` |
+| F16 | Make a track of the simulator from a photo of a real board, taken from above | `tests/sim/test_photo_track.py`, `tests/sim/test_photo_import.py`, `tests/sim/test_photo_view.py` |
 
 ## 4. Safety requirements
 
@@ -60,8 +61,8 @@ The car stops by itself when
 
 | ID | Requirement | Measured |
 |---|---|---|
-| Q1 | One full lap in under a minute, staying in the lane | 15.6, 16.2 and 16.2 s a lap on the pink mat (2026-12-26) and 16.0-17.6 s on the white board, five laps (2026-12-25), no line crossed |
-| Q2 | As many laps as possible in a minute | three full laps in the first minute of each of these two drives |
+| Q1 | One full lap in under a minute, staying in the lane | 15.6, 16.2 and 16.2 s a lap on the pink mat (2026-12-26, the default settings) and 16.0-17.6 s on the white board, five laps (2026-12-25), no line crossed |
+| Q2 | As many laps as possible in a minute | three full laps in the first minute of each of these two drives. Four with the faster step 15 (13.2-14.6 s, 2026-12-27), once 1.8 cm over a line |
 | Q3 | The command leaves within one frame (40 ms) of the frame's arrival | 22 ms, 90 % within 30 ms (laptop plugged in) |
 | Q4 | The driver keeps up with the camera's frame rate (up to 25 a second) | about 20 ms of work per frame |
 | Q5 | The same driver code and the same settings file in the simulator and on the car | `CAR_PARAMS`, read by both |
@@ -71,7 +72,7 @@ The car stops by itself when
 ## 6. Interfaces
 
 - **Car:** video by RTSP (1280x720), commands by UDP. The packet's format is in the README, "Car protocol".
-- **Files:** MP4 and CSV for recordings, JSON for the driver's parameters and for tracks.
+- **Files:** MP4 and CSV for recordings, JSON for the driver's parameters and for tracks, JPG or PNG for a photo of a board (its track keeps a PNG).
 - **Operator:** a window with the live picture and the keyboard. The keys are listed in the README.
 
 ## 7. Assumptions and limits
