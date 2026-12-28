@@ -1,0 +1,2 @@
+# start.bat needs Windows line ends, also in the ZIP that GitHub makes
+*.bat -text

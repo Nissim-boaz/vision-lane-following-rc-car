@@ -59,12 +59,24 @@ On 2026-12-24 a lap of the first mat still took 85 to 98 seconds. What made the 
 
 ## Quick start
 
-You need Python 3 (tested with 3.13). The simulator needs no car.
+The simulator needs no car.
+
+1. Install [Python 3](https://www.python.org/downloads/) (tested with 3.13). On Windows, tick **Add python.exe to PATH** while installing.
+2. Download the project: the green **Code** button above, then **Download ZIP**, and unzip it. Or
+   `git clone https://github.com/bnayaamitay/Intro2SE_Ex4.git`.
+3. **On Windows, double-click `start.bat`.** The first time it installs what the program needs, which takes a few minutes. After that it
+   opens right away. If Windows warns about a file from the internet, choose *More info* and *Run anyway*.
+
+On macOS and Linux, or without `start.bat`, open a terminal in the project's folder:
 
 ```bash
+python3 -m venv .venv            # macOS and Linux only, and the next line too
+source .venv/bin/activate        # again in each new terminal
 pip install -r requirements.txt
 python simulate.py
 ```
+
+It was tested on Windows 11. It is written to run on macOS and Linux too, but was not tried there yet.
 
 On the opening screen **TRACKS** races in the simulator, and **LIVE** drives the real car. The same keys work in both:
 
