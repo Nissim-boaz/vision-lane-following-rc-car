@@ -27,7 +27,7 @@ import pygame  # noqa: E402
 from core import car_specs  # noqa: E402
 from driver.lane import Confidence  # noqa: E402
 from driver.overlay import FAR_DOT, YELLOW, draw_on, draw_road  # noqa: E402
-from sim.invitation import NO_NETWORK, draw_invitation  # noqa: E402
+from sim.invitation import draw_invitation  # noqa: E402
 from sim.picker import TrackPicker  # noqa: E402
 from sim.look import (ASPHALT, BASE_SIZE, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGHT_DARK, BUTTON_LIGHT_ON,  # noqa: E402
                       CURB, FONTS, INK, LANE, MIN_SIZE, MUTED, PANEL, PANEL_2, SUPERSAMPLE, WHITE, Hover,
@@ -886,7 +886,6 @@ def run_app(make_session: Callable[[str], Session], picker: TrackPicker, session
                 else:
                     picker.work()                          # a photo's road is looked for between two frames
                     mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
-                    picker_layout.invite(None if phone is None or phone.connected else phone.url or NO_NETWORK)
                     picker_layout.update_hover(picker, mouse, dt)
                     render_picker(window.screen, picker, picker_layout)
                 fps = PICKER_FPS

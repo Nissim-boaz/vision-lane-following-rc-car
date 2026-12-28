@@ -20,7 +20,6 @@ import numpy as np  # noqa: E402
 import pygame  # noqa: E402
 
 from sim import library  # noqa: E402
-from sim.invitation import invitation  # noqa: E402
 from sim.look import (ASPHALT, BUTTON_LIFT, BUTTON_LIGHT, BUTTON_LIGHT_DARK, BUTTON_LIGHT_ON,  # noqa: E402
                       CURB, FONTS, INK, LANE, MUTED, PANEL, PANEL_2, WHITE, Hover, brighten, round_rect,
                       shadow, smooth_ring, tint)
@@ -146,7 +145,6 @@ class PickerLayout:
         self.card_h = round(self.card_w * 0.95)
         self.button_h = round(30 * u)
         self.scroll = 0
-        self.invitation: Optional[str] = None       # the phone's page, on a card before all others (invite)
         dw, dh = round(560 * u), round(220 * u)
         self.dialog = pygame.Rect((w - dw) // 2, (h - dh) // 2, dw, dh)
         bw = round(150 * u)
@@ -161,15 +159,11 @@ class PickerLayout:
     # card parts, all scrolled; a card under the mouse is lifted, and its parts with it
     def card_rect(self, i: int, lifted: bool = True) -> pygame.Rect:
         """Where card i is, at the present scroll; the card under the mouse is a little higher (lifted)."""
-        row, col = divmod(i + (self.invitation is not None), COLUMNS)
+        row, col = divmod(i, COLUMNS)
         lift = round(CARD_LIFT * self.u * self.cards_hover.value(i)) if lifted else 0
         return pygame.Rect(self.grid.left + col * (self.card_w + self.gap),
                            self.grid.top + row * (self.card_h + self.gap) - self.scroll - lift,
                            self.card_w, self.card_h)
-
-    def invite(self, invitation: Optional[str]) -> None:
-        """Show the card that brings a phone to the page (sim/invitation.py), or None: the other cards move up by one."""
-        self.invitation = invitation
 
     def thumb_rect(self, i: int) -> pygame.Rect:
         """Where the picture on card i is."""
@@ -200,7 +194,7 @@ class PickerLayout:
 
     # scrolling
     def _max_scroll(self, n: int) -> int:
-        rows = (n + (self.invitation is not None) + COLUMNS - 1) // COLUMNS
+        rows = (n + COLUMNS - 1) // COLUMNS
         return max(0, rows * (self.card_h + self.gap) - self.gap - self.grid.h)
 
     def scroll_by(self, dy: int, n: int) -> None:
@@ -525,10 +519,6 @@ def render_picker(screen: pygame.Surface, picker: TrackPicker, layout: PickerLay
     for i in range(len(picker.cards)):
         if layout.card_rect(i).colliderect(layout.grid):
             _draw_card(screen, picker, layout, i)
-    if layout.invitation is not None:
-        r, blur = layout.card_rect(-1), round(10 * u)
-        screen.blit(shadow(r.size, round(12 * u), blur), (r.left - blur, r.top - blur + round(4 * u)))
-        screen.blit(invitation(layout.invitation, u, r.size), r)
     screen.set_clip(None)
     left = layout.grid.left
     if layout.home:
