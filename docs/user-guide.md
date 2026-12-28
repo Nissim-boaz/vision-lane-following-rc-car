@@ -174,8 +174,8 @@ python simulate.py --phone                   # also with --car or --track
    - **The real car:** its WiFi takes one device only, and that is the computer. So connect the computer to the car, turn on
      `Mobile hotspot` in the settings of Windows, and connect the phone to that. If Windows refuses, connect the phone with a cable and
      turn on its USB tethering.
-2. Scan the code on the title screen, or type the address under it. It is also the first card of the track screen, and with `--car` it is
-   in the menu (`ESC`). It ends with a number that is new each time, so only someone who sees the window can drive. While a phone is
+2. Scan the code on the title screen, or type the address under it. With `--car` it is in the menu (`ESC`), and
+   with `--track` the address is printed in the terminal. It ends with a number that is new each time, so only someone who sees the window can drive. While a phone is
    connected the code is not shown.
 3. Choose **LIVE** or **TRACKS** and a track, on the phone or on the computer: both show the same screen.
 
