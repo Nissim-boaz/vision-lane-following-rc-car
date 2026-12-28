@@ -1,6 +1,6 @@
 @echo off
 rem Double-click to open the program. The first time it also installs what the program needs (requirements.txt).
-rem Options go on to simulate.py, for example: start.bat --phone
+rem It opens with the page for the phone: scan the code on the title screen. Other options go on to simulate.py too.
 title The Amazing Race
 cd /d "%~dp0"
 
@@ -23,7 +23,7 @@ echo The installation did not work. Is this computer connected to the internet?
 goto failed
 
 :run
-%PY% simulate.py %*
+%PY% simulate.py --phone %*
 if not errorlevel 1 exit /b 0
 echo.
 echo The program stopped because of an error. What happened is written above.
