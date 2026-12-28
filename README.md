@@ -64,7 +64,7 @@ You need Python 3 (tested with 3.13). The simulator needs no car.
 1. Download the project: the green **Code** button above, then **Download ZIP**, and unzip it. Or
    `git clone https://github.com/bnayaamitay/Intro2SE_Ex4.git`.
 2. **On Windows, double-click `start.bat`.** The first time it installs what the program needs, which takes a few minutes. After that it
-   opens right away. If Windows warns about a file from the internet, choose *More info* and *Run anyway*.
+   opens right away, with a code to scan for [the phone](#on-the-phone). If Windows warns about a file from the internet, choose *More info* and *Run anyway*.
 
 On macOS and Linux, or without `start.bat`, open a terminal in the project's folder:
 
