@@ -335,16 +335,16 @@ def test_auto_after_the_race_is_a_new_race():
 
 # --- the code on the window ------------------------------------------------------------------------------
 
-def codes(monkeypatch, run, part=np.s_[:, :]):
-    """What a phone reads in each picture that the window shows during run(), when it is held before this part of it.
+def codes(monkeypatch, run):
+    """What a phone reads in each picture that the window shows during run().
     OpenCV misses up to a quarter of the codes at one size (120 perfect ones, 2026-12-28), so it looks at a few."""
     read = lambda picture: cv2.QRCodeDetector().detectAndDecode(picture)[0]
     seen = []
 
     def flip():
         picture = pygame.surfarray.array3d(pygame.display.get_surface()).transpose(1, 0, 2)[:, :, ::-1]
-        part_of_it = np.ascontiguousarray(picture[part])
-        sizes = (cv2.resize(part_of_it, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) for k in (1, 0.75, 1.3, 1.6, 2))
+        picture = np.ascontiguousarray(picture)
+        sizes = (cv2.resize(picture, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) for k in (1, 0.75, 1.3, 1.6, 2))
         seen.append(next(filter(None, map(read, sizes)), ""))
 
     monkeypatch.setattr(pygame.display, "flip", flip)
@@ -367,16 +367,12 @@ def test_the_code_comes_with_the_titles_choices(phone, monkeypatch, tmp_path):
     assert codes(monkeypatch, run)[-1] == ""
 
 
-def test_the_code_is_a_card_on_the_track_screen_and_never_in_a_race(phone, monkeypatch, tmp_path):
-    def run(session=None):
-        run_app(Session, TrackPicker(folder=tmp_path), session=session, size=SIZE, max_frames=2, phone=phone)
-
-    first_card = np.s_[70:370, :330]
-    assert codes(monkeypatch, run, first_card)[-1] == phone.url
+def test_no_code_on_the_track_screen_and_in_a_race(phone, monkeypatch, tmp_path):
+    monkeypatch.setattr("sim.broadcast.draw_invitation", lambda *a: pytest.fail("a code outside the title"))
     s = Session(sim=FAST)
     s.handle(Action.TOGGLE_MENU)
-    monkeypatch.setattr("sim.broadcast.draw_invitation", lambda *a: pytest.fail("a code in a race"))
-    run(s)
+    for session in (None, s):
+        run_app(Session, TrackPicker(folder=tmp_path), session=session, size=SIZE, max_frames=2, phone=phone)
 
 
 def test_the_cars_own_window_shows_the_code_only_in_its_menu(phone, monkeypatch):
