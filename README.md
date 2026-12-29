@@ -1,5 +1,9 @@
 # The Amazing Race
 
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue.svg)](requirements.txt)
+[![CI](https://github.com/Nissim-boaz/vision-lane-following-rc-car/actions/workflows/ci.yml/badge.svg)](https://github.com/Nissim-boaz/vision-lane-following-rc-car/actions/workflows/ci.yml)
+
 **A small RC car that drives itself around a track. All it has is the camera on its roof.**
 
 A computer watches the car's live video, finds the middle of the lane, and steers. Nobody touches the controls.
@@ -62,7 +66,7 @@ On 2026-12-24 a lap of the first mat still took 85 to 98 seconds. What made the 
 You need Python 3 (tested with 3.13). The simulator needs no car.
 
 1. Download the project: the green **Code** button above, then **Download ZIP**, and unzip it. Or
-   `git clone https://github.com/bnayaamitay/Intro2SE_Ex4.git`.
+   `git clone https://github.com/Nissim-boaz/vision-lane-following-rc-car.git`.
 2. **On Windows, double-click `start.bat`.** The first time it installs what the program needs, which takes a few minutes. After that it
    opens right away, with a code to scan for [the phone](#on-the-phone). If Windows warns about a file from the internet, choose *More info* and *Run anyway*.
 
@@ -204,6 +208,15 @@ from above, so the distance to the line is measured and not guessed.
 | [Testing strategy](docs/testing-strategy.md) | five levels, from a unit test to a filmed drive |
 | [Results](docs/results.md) | the drives, what made the car faster, and what is open |
 | [Design documents](docs/superpowers/specs/) | one for each part, with the measurements behind it |
+
+## Origin
+
+The project started as a university software-engineering project and was then extended: a phone interface, tuning tools,
+and drives on the real car.
+
+## Authors
+
+Nissim Boaz and Bnaya Amitay, joint work.
 
 ## License
 
